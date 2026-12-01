@@ -161,7 +161,13 @@ func GenerateLyn(dir string, n int) {
 	w(dir, "site.yml", "baseURL: https://example.no/\ntitle: Benchmark\nlanguages:\n  - code: nb\n    locale: nb-NO\n    label: Norsk\n    menus:\n      main:\n"+menu.String()+"params:\n  company: Eksempel AS\n")
 	w(dir, "assets/site.css", css)
 	w(dir, "static/favicon.svg", favicon)
-	w(dir, "static/_headers", "/*\n  X-Content-Type-Options: nosniff\n")
+	w(dir, "static/_headers", `/*
+  Strict-Transport-Security: max-age=31536000
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  X-Frame-Options: DENY
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
+`)
 	w(dir, "layouts/base.html", `<!doctype html>
 <html lang="{{ .Language.Code }}">
 <head>
