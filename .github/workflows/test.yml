@@ -14,6 +14,9 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version: stable
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
       - run: test -z "$(gofmt -l .)"
       - run: go vet ./...
       - run: go test ./...

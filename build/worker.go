@@ -32,7 +32,6 @@ type wranglerConfig struct {
 	} `json:"assets"`
 }
 
-// workerKeys names the settings in the configuration file's own spelling.
 type workerKeys struct{ workersDev, previewURLs, assetsDir, notFound, routes, main, runWorkerFirst string }
 
 var (
@@ -40,8 +39,6 @@ var (
 	cfKeys       = workerKeys{"workersDev: false", "previewUrls: false", "assetsDirectory (wrangler.config.ts)", "assets.notFoundHandling", "domains", "entrypoint", "assets.runWorkerFirst"}
 )
 
-// cfConfigScript evaluates cloudflare.config.ts (and wrangler.config.ts for the assets directory)
-// with Node's type stripping and prints the settings lyn checks in wrangler.jsonc's shape.
 const cfConfigScript = `
 import { existsSync } from "node:fs";
 const load = async (f) => {
@@ -64,7 +61,6 @@ console.log(JSON.stringify({
 }));
 `
 
-// workerConfig reads cloudflare.config.ts when present, else wrangler.jsonc.
 func (p *Project) workerConfig() (cfg wranglerConfig, file string, keys workerKeys, ok bool) {
 	if _, err := os.Stat(filepath.Join(p.Root, "cloudflare.config.ts")); err == nil {
 		file, keys = "cloudflare.config.ts", cfKeys
