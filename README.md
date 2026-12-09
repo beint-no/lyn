@@ -293,11 +293,9 @@ it with Node (`node` on `PATH` and the site's npm dependencies installed) togeth
 `wrangler.config.ts`, and checks it: `workersDev: false`, `previewUrls: false`,
 `assetsDirectory: "./public"` in `wrangler.config.ts`, `assets.notFoundHandling: "404-page"` and
 the `baseURL` host in `domains` (or a fetch trigger pattern). `entrypoint` must be a path string.
-Without it, lyn checks a `wrangler.jsonc` the same way: it must be plain JSON
-(no comments or trailing commas) with `"workers_dev": false`, `"preview_urls": false`,
-`assets.directory` `"./public"`, `assets.not_found_handling` `"404-page"` and a route
-for the `baseURL` host. `endpoints` need a main Worker (`entrypoint` or `main`), and unless
-`run_worker_first` (`runWorkerFirst`) is `true` it must cover every endpoint and every `/api/`
+A `wrangler.jsonc` fails the build; convert it with `npx cf migrate`.
+`endpoints` need a main Worker (`entrypoint`), and unless `assets.runWorkerFirst` is `true` it
+must cover every endpoint and every `/api/`
 path the Worker scripts compare `pathname` with; an uncovered path would get the 404
 page (or 405 for a form post) without reaching the Worker.
 Path patterns support `*` across path segments; a matching `!` exclusion always

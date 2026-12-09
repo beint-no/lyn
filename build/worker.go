@@ -18,7 +18,7 @@ const (
 
 var workerRouteRE = regexp.MustCompile(`pathname\s*===\s*["'](/api/[^"']*)["']|pathname\.startsWith\(\s*["'](/api/[^"']*)["']`)
 
-type wranglerConfig struct {
+type workerSettings struct {
 	Main        string `json:"main"`
 	WorkersDev  *bool  `json:"workers_dev"`
 	PreviewURLs *bool  `json:"preview_urls"`
@@ -31,13 +31,6 @@ type wranglerConfig struct {
 		RunWorkerFirst json.RawMessage `json:"run_worker_first"`
 	} `json:"assets"`
 }
-
-type workerKeys struct{ workersDev, previewURLs, assetsDir, notFound, routes, main, runWorkerFirst string }
-
-var (
-	wranglerKeys = workerKeys{`"workers_dev": false`, `"preview_urls": false`, "assets.directory", "assets.not_found_handling", "routes", "main", "assets.run_worker_first"}
-	cfKeys       = workerKeys{"workersDev: false", "previewUrls: false", "assetsDirectory (wrangler.config.ts)", "assets.notFoundHandling", "domains", "entrypoint", "assets.runWorkerFirst"}
-)
 
 const cfConfigScript = `
 import { existsSync } from "node:fs";
@@ -61,52 +54,49 @@ console.log(JSON.stringify({
 }));
 `
 
-func (p *Project) workerConfig() (cfg wranglerConfig, file string, keys workerKeys, ok bool) {
-	if _, err := os.Stat(filepath.Join(p.Root, "cloudflare.config.ts")); err == nil {
-		file, keys = "cloudflare.config.ts", cfKeys
-		cmd := exec.Command("node", "--input-type=module", "--disable-warning=ExperimentalWarning", "-e", cfConfigScript)
-		cmd.Dir = p.Root
-		var stderr bytes.Buffer
-		cmd.Stderr = &stderr
-		out, err := cmd.Output()
-		if err != nil {
-			p.errs.add("%s: could not evaluate it with node (install Node.js and the site's npm dependencies): %v\n%s", file, err, strings.TrimSpace(stderr.String()))
-			return cfg, file, keys, false
-		}
-		if err := json.Unmarshal(out, &cfg); err != nil {
-			p.errs.add("%s: unexpected evaluation output: %v", file, err)
-			return cfg, file, keys, false
-		}
-		return cfg, file, keys, true
+const workerFile = "cloudflare.config.ts"
+
+func (p *Project) workerConfig() (cfg workerSettings, ok bool) {
+	if _, err := os.Stat(filepath.Join(p.Root, "wrangler.jsonc")); err == nil {
+		p.errs.add("wrangler.jsonc: lyn checks the Worker in %s; run npx cf migrate and delete wrangler.jsonc", workerFile)
+		return cfg, false
 	}
-	file, keys = "wrangler.jsonc", wranglerKeys
-	raw, err := os.ReadFile(filepath.Join(p.Root, file))
+	if _, err := os.Stat(filepath.Join(p.Root, workerFile)); err != nil {
+		return cfg, false
+	}
+	cmd := exec.Command("node", "--input-type=module", "--disable-warning=ExperimentalWarning", "-e", cfConfigScript)
+	cmd.Dir = p.Root
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
 	if err != nil {
-		return cfg, file, keys, false
+		p.errs.add("%s: could not evaluate it with node (install Node.js and the site's npm dependencies): %v\n%s", workerFile, err, strings.TrimSpace(stderr.String()))
+		return cfg, false
 	}
-	if err := json.Unmarshal(raw, &cfg); err != nil {
-		p.errs.add("%s: not valid JSON (comments and trailing commas are not allowed): %v", file, err)
-		return cfg, file, keys, false
+	if err := json.Unmarshal(out, &cfg); err != nil {
+		p.errs.add("%s: unexpected evaluation output: %v", workerFile, err)
+		return cfg, false
 	}
-	return cfg, file, keys, true
+	return cfg, true
 }
 
 func (p *Project) checkWorker() {
-	cfg, file, k, ok := p.workerConfig()
+	cfg, ok := p.workerConfig()
+	file := workerFile
 	if !ok {
 		return
 	}
 	if cfg.WorkersDev == nil || *cfg.WorkersDev {
-		p.errs.add(`%s: set %s; the site is served only on its own domain`, file, k.workersDev)
+		p.errs.add(`%s: set workersDev: false; the site is served only on its own domain`, file)
 	}
 	if cfg.PreviewURLs == nil || *cfg.PreviewURLs {
-		p.errs.add(`%s: set %s; preview URLs publish copies of the site on another domain`, file, k.previewURLs)
+		p.errs.add(`%s: set previewUrls: false; preview URLs publish copies of the site on another domain`, file)
 	}
 	if cfg.Assets.Directory != "./public" {
-		p.errs.add(`%s: %s must be "./public", where lyn writes the site`, file, k.assetsDir)
+		p.errs.add(`%s: assetsDirectory (wrangler.config.ts) must be "./public", where lyn writes the site`, file)
 	}
 	if cfg.Assets.NotFound != "404-page" {
-		p.errs.add(`%s: %s must be "404-page" so unknown URLs get 404.html with status 404`, file, k.notFound)
+		p.errs.add(`%s: assets.notFoundHandling must be "404-page" so unknown URLs get 404.html with status 404`, file)
 	}
 	host := strings.TrimPrefix(p.BaseURL, "https://")
 	if !slices.ContainsFunc(cfg.Routes, func(r struct {
@@ -114,7 +104,7 @@ func (p *Project) checkWorker() {
 	}) bool {
 		return r.Pattern == host || r.Pattern == host+"/*"
 	}) {
-		p.errs.add("%s: no route for %s, the baseURL host in site.yml; add it to %s", file, host, k.routes)
+		p.errs.add("%s: no route for %s, the baseURL host in site.yml; add it to domains", file, host)
 	}
 	needed := slices.Clone(p.endpoints)
 	for _, f := range p.workerScripts() {
@@ -127,12 +117,12 @@ func (p *Project) checkWorker() {
 	needed = slices.Compact(needed)
 	if cfg.Main == "" {
 		if len(p.endpoints) > 0 {
-			p.errs.add("%s: site.yml lists endpoints (%s) but there is no main Worker to answer them; add %s or remove the endpoints", file, strings.Join(p.endpoints, ", "), k.main)
+			p.errs.add("%s: site.yml lists endpoints (%s) but there is no main Worker to answer them; add entrypoint or remove the endpoints", file, strings.Join(p.endpoints, ", "))
 		}
 		return
 	}
 	if _, err := os.Stat(filepath.Join(p.Root, cfg.Main)); err != nil {
-		p.errs.add("%s: %s %s does not exist", file, k.main, cfg.Main)
+		p.errs.add("%s: entrypoint %s does not exist", file, cfg.Main)
 	}
 	first := bytes.TrimSpace(cfg.Assets.RunWorkerFirst)
 	if string(first) == "null" {
@@ -144,7 +134,7 @@ func (p *Project) checkWorker() {
 	var patterns []string
 	if len(first) > 0 && string(first) != "false" {
 		if err := json.Unmarshal(first, &patterns); err != nil {
-			p.errs.add("%s: %s must be true or a list of paths", file, k.runWorkerFirst)
+			p.errs.add("%s: assets.runWorkerFirst must be true or a list of paths", file)
 			return
 		}
 	}
@@ -155,7 +145,7 @@ func (p *Project) checkWorker() {
 		}
 	}
 	if len(missing) > 0 {
-		p.errs.add("%s: %s does not cover %s; a GET would get the 404 page and a form post 405 instead of reaching the Worker", file, k.runWorkerFirst, strings.Join(missing, ", "))
+		p.errs.add("%s: assets.runWorkerFirst does not cover %s; a GET would get the 404 page and a form post 405 instead of reaching the Worker", file, strings.Join(missing, ", "))
 	}
 }
 
