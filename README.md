@@ -288,11 +288,16 @@ build, as does a rule for `/_assets/`.
 
 ## Cloudflare Worker configuration
 
-When the site folder has a `wrangler.jsonc`, lyn checks it: it must be plain JSON
+When the site folder has a `cloudflare.config.ts` (the `cf` CLI's configuration), lyn evaluates
+it with Node (`node` on `PATH` and the site's npm dependencies installed) together with
+`wrangler.config.ts`, and checks it: `workersDev: false`, `previewUrls: false`,
+`assetsDirectory: "./public"` in `wrangler.config.ts`, `assets.notFoundHandling: "404-page"` and
+the `baseURL` host in `domains` (or a fetch trigger pattern). `entrypoint` must be a path string.
+Without it, lyn checks a `wrangler.jsonc` the same way: it must be plain JSON
 (no comments or trailing commas) with `"workers_dev": false`, `"preview_urls": false`,
 `assets.directory` `"./public"`, `assets.not_found_handling` `"404-page"` and a route
-for the `baseURL` host. `endpoints` need a `main` Worker, and unless
-`assets.run_worker_first` is `true` it must cover every endpoint and every `/api/`
+for the `baseURL` host. `endpoints` need a main Worker (`entrypoint` or `main`), and unless
+`run_worker_first` (`runWorkerFirst`) is `true` it must cover every endpoint and every `/api/`
 path the Worker scripts compare `pathname` with; an uncovered path would get the 404
 page (or 405 for a form post) without reaching the Worker.
 Path patterns support `*` across path segments; a matching `!` exclusion always
