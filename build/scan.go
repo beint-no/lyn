@@ -176,6 +176,14 @@ func scanHTML(b []byte) Scan {
 			i += end + 3
 			textStart = i
 			continue
+		case bytes.HasPrefix(b[i:], []byte("<?")):
+			end := bytes.IndexByte(b[i:], '>')
+			if end < 0 {
+				return s
+			}
+			i += end + 1
+			textStart = i
+			continue
 		case bytes.HasPrefix(b[i:], []byte("<!")):
 			end := bytes.IndexByte(b[i:], '>')
 			if end < 0 {

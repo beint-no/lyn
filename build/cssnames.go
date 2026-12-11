@@ -3,7 +3,7 @@ package build
 var cssProperties = setOf(`accent-color align-content align-items align-self alignment-baseline all anchor-name anchor-scope
 	animation animation-composition animation-delay animation-direction animation-duration animation-fill-mode
 	animation-iteration-count animation-name animation-play-state animation-range animation-range-end animation-range-start
-	animation-timeline animation-timing-function appearance aspect-ratio backdrop-filter backface-visibility background
+	animation-timeline animation-timing-function animation-trigger appearance aspect-ratio backdrop-filter backface-visibility background
 	background-attachment background-blend-mode background-clip background-color background-image background-origin
 	background-position background-position-x background-position-y background-repeat background-size baseline-shift
 	baseline-source block-size border border-block border-block-color border-block-end border-block-end-color
@@ -15,20 +15,21 @@ var cssProperties = setOf(`accent-color align-content align-items align-self ali
 	border-inline-end-color border-inline-end-style border-inline-end-width border-inline-start border-inline-start-color
 	border-inline-start-style border-inline-start-width border-inline-style border-inline-width border-left
 	border-left-color border-left-style border-left-width border-radius border-right border-right-color border-right-style
-	border-right-width border-spacing border-start-end-radius border-start-start-radius border-style border-top
+	border-right-width border-shape border-spacing border-start-end-radius border-start-start-radius border-style border-top
 	border-top-color border-top-left-radius border-top-right-radius border-top-style border-top-width border-width bottom
 	box-decoration-break box-shadow box-sizing break-after break-before break-inside caption-side caret caret-color
 	caret-shape clear clip clip-path clip-rule color color-interpolation color-interpolation-filters color-scheme
-	column-count column-fill column-gap column-rule column-rule-color column-rule-style column-rule-width column-span
-	column-width columns contain contain-intrinsic-block-size contain-intrinsic-height contain-intrinsic-inline-size
+	column-count column-fill column-gap column-height column-rule column-rule-break column-rule-color column-rule-inset
+	column-rule-inset-end column-rule-inset-start column-rule-style column-rule-width column-span column-width column-wrap
+	columns contain contain-intrinsic-block-size contain-intrinsic-height contain-intrinsic-inline-size
 	contain-intrinsic-size contain-intrinsic-width container container-name container-type content content-visibility
 	corner-shape counter-increment counter-reset counter-set cursor cx cy d direction display dominant-baseline
 	dynamic-range-limit empty-cells field-sizing fill fill-opacity fill-rule filter flex flex-basis flex-direction flex-flow
-	flex-grow flex-shrink flex-wrap float flood-color flood-opacity font font-family font-feature-settings font-kerning
+	flex-grow flex-line-count flex-shrink flex-wrap float flood-color flood-opacity font font-family font-feature-settings font-kerning
 	font-language-override font-optical-sizing font-palette font-size font-size-adjust font-stretch font-style
 	font-synthesis font-synthesis-position font-synthesis-small-caps font-synthesis-style font-synthesis-weight
 	font-variant font-variant-alternates font-variant-caps font-variant-east-asian font-variant-emoji font-variant-ligatures
-	font-variant-numeric font-variant-position font-variation-settings font-weight font-width forced-color-adjust gap grid
+	font-variant-numeric font-variant-position font-variation-settings font-weight font-width forced-color-adjust frame-sizing gap grid
 	grid-area grid-auto-columns grid-auto-flow grid-auto-rows grid-column grid-column-end grid-column-gap grid-column-start
 	grid-gap grid-row grid-row-end grid-row-gap grid-row-start grid-template grid-template-areas grid-template-columns
 	grid-template-rows hanging-punctuation height hyphenate-character hyphenate-limit-chars hyphens image-orientation
@@ -49,8 +50,10 @@ var cssProperties = setOf(`accent-color align-content align-items align-self ali
 	padding-left padding-right padding-top page page-break-after page-break-before page-break-inside paint-order
 	perspective perspective-origin place-content place-items place-self pointer-events position position-anchor
 	position-area position-try position-try-fallbacks position-try-order position-visibility print-color-adjust quotes r
-	reading-flow reading-order resize right rotate row-gap ruby-align ruby-overhang ruby-position rx ry scale
-	scroll-behavior scroll-initial-target scroll-margin scroll-margin-block scroll-margin-block-end
+	reading-flow reading-order resize right rotate row-gap row-rule row-rule-break row-rule-color row-rule-inset
+	row-rule-inset-end row-rule-inset-start row-rule-style row-rule-width ruby-align ruby-overhang ruby-position rule
+	rule-break rule-color rule-inset rule-inset-end rule-inset-start rule-overlap rule-style rule-visibility-items rule-width
+	rx ry scale scroll-axis-lock scroll-behavior scroll-initial-target scroll-margin scroll-margin-block scroll-margin-block-end
 	scroll-margin-block-start scroll-margin-bottom scroll-margin-inline scroll-margin-inline-end
 	scroll-margin-inline-start scroll-margin-left scroll-margin-right scroll-margin-top scroll-marker-group
 	scroll-padding scroll-padding-block scroll-padding-block-end scroll-padding-block-start scroll-padding-bottom
@@ -62,12 +65,15 @@ var cssProperties = setOf(`accent-color align-content align-items align-self ali
 	text-align text-align-last text-anchor text-autospace text-box text-box-edge text-box-trim text-combine-upright
 	text-decoration text-decoration-color text-decoration-line text-decoration-skip text-decoration-skip-ink
 	text-decoration-style text-decoration-thickness text-emphasis text-emphasis-color text-emphasis-position
-	text-emphasis-style text-indent text-justify text-orientation text-overflow text-rendering text-shadow
+	text-emphasis-style text-fit text-indent text-justify text-orientation text-overflow text-rendering text-shadow
 	text-size-adjust text-spacing-trim text-transform text-underline-offset text-underline-position text-wrap
-	text-wrap-mode text-wrap-style timeline-scope top touch-action transform transform-box transform-origin
+	text-wrap-mode text-wrap-style timeline-scope timeline-trigger timeline-trigger-activation-range
+	timeline-trigger-activation-range-end timeline-trigger-activation-range-start timeline-trigger-active-range
+	timeline-trigger-active-range-end timeline-trigger-active-range-start timeline-trigger-name timeline-trigger-source top
+	touch-action transform transform-box transform-origin
 	transform-style transition transition-behavior transition-delay transition-duration transition-property
 	transition-timing-function translate unicode-bidi user-select vector-effect vertical-align view-timeline
-	view-timeline-axis view-timeline-inset view-timeline-name view-transition-class view-transition-name visibility
+	view-timeline-axis view-timeline-inset view-timeline-name view-transition-class view-transition-name view-transition-scope visibility
 	white-space white-space-collapse widows width will-change word-break word-spacing word-wrap writing-mode x y z-index
 	zoom`)
 
@@ -82,10 +88,11 @@ var cssDescriptors = map[string]map[string]bool{
 	"page":                withNames(cssProperties, "size marks bleed page-orientation"),
 	"position-try":        cssProperties,
 	"font-feature-values": setOf("font-display"),
+	"function":            setOf("result"),
 }
 
 var cssAtRules = setOf(`media supports container layer keyframes font-face import property page counter-style
-	font-feature-values font-palette-values namespace scope starting-style view-transition position-try charset
+	font-feature-values font-palette-values function namespace scope starting-style view-transition position-try charset
 	swash annotation ornaments stylistic styleset character-variant top-left-corner top-left top-center top-right
 	top-right-corner bottom-left-corner bottom-left bottom-center bottom-right bottom-right-corner left-top left-middle
 	left-bottom right-top right-middle right-bottom`)
@@ -101,7 +108,7 @@ func withNames(m map[string]bool, names string) map[string]bool {
 var cssPseudoClasses = setOf(`active active-view-transition active-view-transition-type any-link autofill blank buffering checked
 	current default defined dir disabled empty enabled first first-child first-of-type focus focus-visible focus-within
 	fullscreen future has has-slotted host host-context hover in-range indeterminate invalid is lang last-child
-	last-of-type left link local-link modal muted not nth-child nth-col nth-last-child nth-last-col nth-last-of-type
+	last-of-type left link local-link modal muted navigation-source not nth-child nth-col nth-last-child nth-last-col nth-last-of-type
 	nth-of-type only-child only-of-type open optional out-of-range past paused picture-in-picture placeholder-shown
 	playing popover-open read-only read-write required right root scope seeking stalled state target target-current
 	target-within user-invalid user-valid valid visited volume-locked where before after first-line first-letter`)
@@ -111,7 +118,7 @@ var cssPseudoElements = setOf(`after backdrop before checkmark column cue cue-re
 	scroll-marker scroll-marker-group search-text selection slotted spelling-error target-text view-transition
 	view-transition-group view-transition-image-pair view-transition-new view-transition-old`)
 
-var cssGlobalValues = setOf("inherit initial unset revert revert-layer")
+var cssGlobalValues = setOf("inherit initial unset revert revert-layer revert-rule")
 
 var cssKeywords = map[string]map[string]bool{
 	"display": setOf(`block inline inline-block flex inline-flex grid inline-grid flow-root none contents table table-row
@@ -123,7 +130,7 @@ var cssKeywords = map[string]map[string]bool{
 	"visibility":      setOf("visible hidden collapse"),
 	"box-sizing":      setOf("content-box border-box"),
 	"flex-direction":  setOf("row row-reverse column column-reverse"),
-	"flex-wrap":       setOf("nowrap wrap wrap-reverse"),
+	"flex-wrap":       setOf("nowrap wrap wrap-reverse balance"),
 	"text-align":      setOf("left right center justify start end match-parent justify-all"),
 	"text-transform":  setOf("none capitalize uppercase lowercase full-width full-size-kana math-auto"),
 	"font-style":      setOf("normal italic oblique"),

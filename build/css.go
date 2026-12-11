@@ -28,6 +28,7 @@ var cssCommentRE = regexp.MustCompile(`(?s)/\*.*?\*/`)
 var cssClassRE = regexp.MustCompile(`\.(-?[A-Za-z_][A-Za-z0-9_-]*)`)
 var cssAttrRE = regexp.MustCompile(`\[\s*([A-Za-z_][A-Za-z0-9_-]*)`)
 var cssURLRE = regexp.MustCompile(`url\(\s*["']?([^"')]+)`)
+var cssFuncParamRE = regexp.MustCompile(`(--[A-Za-z0-9_-]+)`)
 
 func blank(b []byte) []byte {
 	out := bytes.Clone(b)
@@ -59,7 +60,20 @@ func (c *cssInfo) analyze(file string, src []byte) error {
 	}
 	noStr := blankStrings(clean)
 	for start, pre := range preludes(noStr) {
-		if bytes.HasPrefix(bytes.TrimSpace(pre), []byte("@")) {
+		trimmed := bytes.TrimSpace(pre)
+		if bytes.HasPrefix(trimmed, []byte("@")) {
+			if bytes.HasPrefix(trimmed, []byte("@function")) {
+				if open := bytes.IndexByte(pre, '('); open >= 0 {
+					if close := bytes.IndexByte(pre[open:], ')'); close > 0 {
+						for _, m := range cssFuncParamRE.FindAllSubmatchIndex(pre[open:open+close], -1) {
+							name := string(pre[open+m[2] : open+m[3]])
+							if _, ok := c.varDefs[name]; !ok {
+								c.varDefs[name] = lineAt(start + open + m[2])
+							}
+						}
+					}
+				}
+			}
 			continue
 		}
 		for _, cm := range cssClassRE.FindAllSubmatchIndex(pre, -1) {

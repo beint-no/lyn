@@ -144,7 +144,7 @@ func init() {
 		"li": "ul ol menu", "dt": "dl div", "dd": "dl div", "tr": "table thead tbody tfoot", "td": "tr", "th": "tr",
 		"thead": "table", "tbody": "table", "tfoot": "table", "caption": "table", "colgroup": "table", "col": "colgroup",
 		"option": "select datalist optgroup", "optgroup": "select", "summary": "details", "figcaption": "figure",
-		"legend": "fieldset", "source": "picture video audio", "track": "video audio",
+		"legend": "fieldset optgroup", "source": "picture video audio", "track": "video audio",
 	}
 	for child, list := range parents {
 		e := elemID(child)
@@ -167,8 +167,9 @@ func init() {
 		}
 	}
 	for a := range strings.FieldsSeq(`accesskey autocapitalize autocorrect autofocus class contenteditable dir draggable
-		enterkeyhint exportparts hidden id inert inputmode is itemid itemprop itemref itemscope itemtype lang nonce part
-		popover role slot spellcheck style tabindex title translate writingsuggestions xml:lang xmlns`) {
+		drawable enterkeyhint exportparts focusgroup focusgroupstart hidden id inert inputmode is itemid itemprop itemref
+		itemscope itemtype lang nonce part popover role slot spellcheck style tabindex title translate writingsuggestions
+		xml:lang xmlns`) {
 		attrInfos[attrID(a)].global = true
 	}
 	allow("a", "href target download ping rel hreflang type referrerpolicy")
@@ -177,7 +178,7 @@ func init() {
 	allow("base", "href target")
 	allow("blockquote q", "cite")
 	allow("button", "command commandfor disabled form formaction formenctype formmethod formnovalidate formtarget name popovertarget popovertargetaction type value")
-	allow("canvas", "width height")
+	allow("canvas", "width height content")
 	allow("col colgroup", "span")
 	allow("data", "value")
 	allow("del ins", "cite datetime")
@@ -209,15 +210,15 @@ func init() {
 	allow("style", "media blocking")
 	allow("td th", "colspan rowspan headers")
 	allow("th", "scope abbr")
-	allow("template", "shadowrootmode shadowrootdelegatesfocus shadowrootclonable shadowrootserializable")
+	allow("template", "for shadowrootmode shadowrootdelegatesfocus shadowrootclonable shadowrootserializable")
 	allow("textarea", "autocomplete cols dirname disabled form maxlength minlength name placeholder readonly required rows wrap")
 	allow("time", "datetime")
 	allow("track", "default kind label src srclang")
 	allow("video", "src crossorigin poster preload autoplay playsinline loop muted controls width height controlslist disablepictureinpicture disableremoteplayback")
 	for a := range strings.FieldsSeq(`allowfullscreen async autofocus autoplay checked controls default defer disabled
-		formnovalidate inert ismap itemscope loop multiple muted nomodule novalidate open playsinline readonly required
-		reversed selected shadowrootclonable shadowrootdelegatesfocus shadowrootserializable disablepictureinpicture
-		disableremoteplayback alpha`) {
+		drawable focusgroupstart formnovalidate inert ismap itemscope loop multiple muted nomodule novalidate open playsinline
+		readonly required reversed selected shadowrootclonable shadowrootdelegatesfocus shadowrootserializable
+		disablepictureinpicture disableremoteplayback alpha`) {
 		attrInfos[attrID(a)].boolean = true
 	}
 	for a := range strings.FieldsSeq("popovertarget commandfor list form aria-controls aria-describedby aria-labelledby") {
