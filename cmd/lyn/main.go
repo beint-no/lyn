@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/beint-no/lyn/build"
-	"github.com/fsnotify/fsnotify"
 )
 
 const usage = `lyn builds a site into public/ and fails on anything broken or unused.
@@ -79,45 +78,72 @@ type server struct {
 	clients map[chan struct{}]bool
 }
 
+type fileStamp struct {
+	mod  int64
+	size int64
+}
+
+func scanTree(root string) map[string]fileStamp {
+	stamps := map[string]fileStamp{}
+	entries, err := os.ReadDir(root)
+	if err == nil {
+		for _, e := range entries {
+			if e.IsDir() {
+				continue
+			}
+			if fi, err := e.Info(); err == nil {
+				stamps[filepath.Join(root, e.Name())] = fileStamp{mod: fi.ModTime().UnixNano(), size: fi.Size()}
+			}
+		}
+	}
+	for _, d := range []string{"content", "layouts", "assets", "static", "i18n", "data"} {
+		filepath.WalkDir(filepath.Join(root, d), func(p string, e fs.DirEntry, err error) error {
+			if err != nil || e.IsDir() {
+				return nil
+			}
+			if fi, err := e.Info(); err == nil {
+				stamps[p] = fileStamp{mod: fi.ModTime().UnixNano(), size: fi.Size()}
+			}
+			return nil
+		})
+	}
+	return stamps
+}
+
 func serve(dir string) error {
 	root, err := filepath.Abs(dir)
 	if err != nil {
 		return err
 	}
 	s := &server{b: build.NewBuilder(root), clients: map[chan struct{}]bool{}}
+	prev := scanTree(root)
 	s.rebuild()
-	w, err := fsnotify.NewWatcher()
-	if err != nil {
-		return err
-	}
-	for _, d := range []string{"content", "layouts", "assets", "static", "i18n", "data"} {
-		filepath.WalkDir(filepath.Join(root, d), func(p string, e fs.DirEntry, err error) error {
-			if err == nil && e.IsDir() {
-				w.Add(p)
-			}
-			return nil
-		})
-	}
-	w.Add(root)
 	go func() {
-		var timer *time.Timer
-		for ev := range w.Events {
-			if strings.Contains(ev.Name, string(filepath.Separator)+".lyn") || strings.Contains(ev.Name, string(filepath.Separator)+"public") {
-				continue
-			}
-			if ev.Op == fsnotify.Chmod {
-				continue
-			}
-			if ev.Op&fsnotify.Create != 0 {
-				if fi, err := os.Stat(ev.Name); err == nil && fi.IsDir() {
-					w.Add(ev.Name)
+		ticker := time.NewTicker(200 * time.Millisecond)
+		defer ticker.Stop()
+		for range ticker.C {
+			curr := scanTree(root)
+			changed := false
+			for p, st := range curr {
+				old, ok := prev[p]
+				if !ok {
+					s.b.Changed(p, true)
+					changed = true
+				} else if old != st {
+					s.b.Changed(p, false)
+					changed = true
 				}
 			}
-			s.b.Changed(ev.Name, ev.Op&(fsnotify.Create|fsnotify.Remove|fsnotify.Rename) != 0)
-			if timer != nil {
-				timer.Stop()
+			for p := range prev {
+				if _, ok := curr[p]; !ok {
+					s.b.Changed(p, true)
+					changed = true
+				}
 			}
-			timer = time.AfterFunc(40*time.Millisecond, s.rebuild)
+			if changed {
+				prev = curr
+				s.rebuild()
+			}
 		}
 	}()
 	public := filepath.Join(root, "public")
@@ -195,20 +221,29 @@ func (s *server) events(rw http.ResponseWriter, r *http.Request) {
 	flusher, _ := rw.(http.Flusher)
 	for {
 		select {
-		case <-r.Context().Done():
-			return
 		case <-c:
-			fmt.Fprint(rw, "data: reload\n\n")
+			fmt.Fprint(rw, "data: 1\n\n")
 			if flusher != nil {
 				flusher.Flush()
 			}
+		case <-r.Context().Done():
+			return
 		}
 	}
 }
 
 func lynVersion() string {
-	if bi, ok := debug.ReadBuildInfo(); ok && bi.Main.Version != "" {
-		return bi.Main.Version
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return "dev"
 	}
-	return "(devel)"
+	if v := info.Main.Version; v != "" && v != "(devel)" {
+		return v
+	}
+	for _, s := range info.Settings {
+		if s.Key == "vcs.revision" && len(s.Value) >= 7 {
+			return s.Value[:7]
+		}
+	}
+	return "dev"
 }

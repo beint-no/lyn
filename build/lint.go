@@ -10,7 +10,6 @@ import (
 
 	"github.com/tdewolff/parse/v2"
 	"github.com/tdewolff/parse/v2/js"
-	"github.com/zeebo/xxh3"
 )
 
 var inputTypes = setOf("button checkbox color date datetime-local email file hidden image month number password radio range reset search submit tel text time url week")
@@ -697,7 +696,7 @@ type scriptResult struct {
 var scriptCache sync.Map
 
 func checkScript(body []byte) scriptResult {
-	key := xxh3.Hash(body)
+	key := sum64(body)
 	if v, ok := scriptCache.Load(key); ok {
 		return v.(scriptResult)
 	}

@@ -23,7 +23,6 @@ import (
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/extension"
 	"github.com/yuin/goldmark/text"
-	"github.com/zeebo/xxh3"
 	"golang.org/x/text/unicode/norm"
 )
 
@@ -309,7 +308,7 @@ func (p *Project) planOGImage(old, ns *State, files map[string]bool) []writeJob 
 		return nil
 	}
 	t := p.ogText()
-	stamp := "og:" + strconv.FormatUint(xxh3.Hash(bytes.Join([][]byte{[]byte(t.host), []byte(t.title), []byte(t.tagline), favicon}, []byte{0})), 36)
+	stamp := "og:" + strconv.FormatUint(sum64(bytes.Join([][]byte{[]byte(t.host), []byte(t.title), []byte(t.tagline), favicon}, []byte{0})), 36)
 	files[ogName] = true
 	ns.Files[ogName] = stamp
 	if old != nil && old.Files[ogName] == stamp {

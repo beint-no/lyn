@@ -5,8 +5,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"sync"
-
-	"github.com/zeebo/xxh3"
 )
 
 var renderCacheDir = sync.OnceValue(func() string {
@@ -14,7 +12,7 @@ var renderCacheDir = sync.OnceValue(func() string {
 	if err != nil {
 		return ""
 	}
-	d = filepath.Join(d, "lyn", strconv.FormatUint(xxh3.HashString(binaryID()), 36))
+	d = filepath.Join(d, "lyn", strconv.FormatUint(sumString64(binaryID()), 36))
 	if os.MkdirAll(d, 0o755) != nil {
 		return ""
 	}
@@ -26,8 +24,8 @@ func renderCached(kind string, input []byte, gen func() []byte) []byte {
 	if dir == "" {
 		return gen()
 	}
-	h := xxh3.Hash128(input).Bytes()
-	file := filepath.Join(dir, kind+"-"+strconv.FormatUint(xxh3.Hash(h[:]), 36))
+	h := sum128(input)
+	file := filepath.Join(dir, kind+"-"+strconv.FormatUint(sum64(h[:]), 36))
 	if b, err := os.ReadFile(file); err == nil && len(b) > 0 {
 		return b
 	}
