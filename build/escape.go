@@ -83,6 +83,15 @@ func processText(in []byte, c hctx, atStart bool) ([]byte, hctx, error) {
 					i += 4
 					continue
 				}
+				if bytes.HasPrefix(in[i:], []byte("<?")) {
+					end := bytes.IndexByte(in[i:], '>')
+					if end < 0 {
+						return nil, c, fmt.Errorf("unterminated <? instruction")
+					}
+					out = append(out, in[i:i+end+1]...)
+					i += end + 1
+					continue
+				}
 				if bytes.HasPrefix(in[i:], []byte("<!")) {
 					end := bytes.IndexByte(in[i:], '>')
 					if end < 0 {
