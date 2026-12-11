@@ -15,8 +15,6 @@ import (
 	"sync"
 	"syscall"
 	"time"
-
-	"github.com/zeebo/xxh3"
 )
 
 const scanMagic = "lyn-content\n"
@@ -197,7 +195,7 @@ func (s *scanState) derived(key string, compute func() ([]byte, error)) ([]byte,
 }
 
 func (p *Project) minify(mediaType string, src []byte) ([]byte, error) {
-	sum := xxh3.Hash128(src).Bytes()
+	sum := sum128(src)
 	return p.cache.scan.derived("minified:"+mediaType+":"+hex.EncodeToString(sum[:]), func() ([]byte, error) {
 		var out bytes.Buffer
 		err := minifier.Minify(mediaType, &out, bytes.NewReader(src))
@@ -291,7 +289,7 @@ func encodeSegment(c *scanCache, dirs, files, goneDirs, goneFiles []string) []by
 		}
 	}
 	binary.LittleEndian.PutUint64(b[0:8], uint64(len(b)-16))
-	binary.LittleEndian.PutUint64(b[8:16], xxh3.Hash(b[16:]))
+	binary.LittleEndian.PutUint64(b[8:16], sum64(b[16:]))
 	return b
 }
 
@@ -308,7 +306,7 @@ func decodeScan(root string, file []byte) (*scanCache, error) {
 			return nil, errScan
 		}
 		n := binary.LittleEndian.Uint64(rest[0:8])
-		if n > uint64(len(rest)-16) || xxh3.Hash(rest[16:16+n]) != binary.LittleEndian.Uint64(rest[8:16]) {
+		if n > uint64(len(rest)-16) || sum64(rest[16:16+n]) != binary.LittleEndian.Uint64(rest[8:16]) {
 			return nil, errScan
 		}
 		if err := decodeSegment(c, root, rest[16:16+n]); err != nil {

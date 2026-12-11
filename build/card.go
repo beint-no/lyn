@@ -3,8 +3,6 @@ package build
 import (
 	"strconv"
 	"strings"
-
-	"github.com/zeebo/xxh3"
 )
 
 const (
@@ -95,7 +93,7 @@ func cardSVG(title, desc string) []byte {
 }
 
 func cardStamp(pg *Page) string {
-	return "card:" + strconv.FormatUint(xxh3.HashString(pg.Title+"\x00"+pg.Description), 36)
+	return "card:" + strconv.FormatUint(sumString64(pg.Title+"\x00"+pg.Description), 36)
 }
 
 func newCard(pg *Page) *Resource {

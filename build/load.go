@@ -20,7 +20,6 @@ import (
 	"time"
 
 	"github.com/beint-no/lyn/yamlite"
-	"github.com/zeebo/xxh3"
 )
 
 type Project struct {
@@ -207,7 +206,7 @@ func (p *Project) loadConfig() error {
 	if err != nil {
 		return fmt.Errorf("%s: %w", file, err)
 	}
-	p.configHash = xxh3.Hash(raw)
+	p.configHash = sum64(raw)
 	m, err := yamlite.Parse(file, raw, 1)
 	if err != nil {
 		return err
@@ -844,8 +843,8 @@ func (p *Project) parsePage(r *rawPage) (*Page, error) {
 		}
 	}
 	pg := &Page{Lang: r.lang, File: r.file, Dir: r.dir, body: body, bodyLine: bytes.Count(src[:len(src)-len(body)], []byte("\n")) + 1}
-	pg.metaHash = xxh3.Hash(fmRaw) ^ xxh3.HashString(r.file)
-	pg.bodyHash = xxh3.Hash(body)
+	pg.metaHash = sum64(fmRaw) ^ sumString64(r.file)
+	pg.bodyHash = sum64(body)
 	switch {
 	case r.dir == "":
 		pg.Kind, pg.Path = "home", "/"

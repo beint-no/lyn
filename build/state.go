@@ -5,8 +5,6 @@ import (
 	"errors"
 	"maps"
 	"slices"
-
-	"github.com/zeebo/xxh3"
 )
 
 const stateMagic = "lyn-state-v12\n"
@@ -166,7 +164,7 @@ func encodeStateSegment(s, prev *State) []byte {
 	out = append(out, w.buf...)
 	seg := out[prefix:]
 	binary.LittleEndian.PutUint64(seg[0:8], uint64(len(seg)-16))
-	binary.LittleEndian.PutUint64(seg[8:16], xxh3.Hash(seg[16:]))
+	binary.LittleEndian.PutUint64(seg[8:16], sum64(seg[16:]))
 	return out
 }
 
@@ -269,7 +267,7 @@ func decodeState(file []byte) (*State, int, error) {
 			return nil, 0, errState
 		}
 		n := binary.LittleEndian.Uint64(rest[0:8])
-		if n > uint64(len(rest)-16) || xxh3.Hash(rest[16:16+n]) != binary.LittleEndian.Uint64(rest[8:16]) {
+		if n > uint64(len(rest)-16) || sum64(rest[16:16+n]) != binary.LittleEndian.Uint64(rest[8:16]) {
 			return nil, 0, errState
 		}
 		next, err := decodeStateSegment(s, rest[16:16+n])

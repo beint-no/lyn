@@ -16,7 +16,6 @@ import (
 	"unsafe"
 
 	"github.com/beint-no/lyn/yamlite"
-	"github.com/zeebo/xxh3"
 )
 
 type stmt func(s *st)
@@ -147,7 +146,7 @@ func (p *Project) loadTemplates() error {
 		}
 		id := len(t.files)
 		t.files = append(t.files, f.rel)
-		t.fileHash = append(t.fileHash, xxh3.Hash(f.src))
+		t.fileHash = append(t.fileHash, sum64(f.src))
 		t.fileIDs[f.rel] = id
 		if f.parseErr != nil {
 			p.errs.add("%v", f.parseErr)
@@ -1148,7 +1147,7 @@ type memoCache struct {
 	}
 }
 
-func (m *memoCache) shard(key []byte) int { return int(xxh3.Hash(key) & 63) }
+func (m *memoCache) shard(key []byte) int { return int(sum64(key) & 63) }
 
 func (m *memoCache) get(key []byte) *memoEntry {
 	sh := &m.shards[m.shard(key)]

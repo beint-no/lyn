@@ -21,7 +21,6 @@ import (
 	"time"
 
 	"github.com/beint-no/lyn/yamlite"
-	"github.com/zeebo/xxh3"
 )
 
 const stateVersion = 12
@@ -525,7 +524,7 @@ func (p *Project) prepare() {
 			r.idx = int32(len(p.resources))
 			p.resources = append(p.resources, r)
 		}
-		h := xxh3.New()
+		h := newHash64()
 		h.WriteString(pg.Title)
 		h.WriteString(strconv.Itoa(pg.Weight))
 		h.WriteString(pg.Date.String())
@@ -551,16 +550,16 @@ func (p *Project) newState() *State {
 	}
 	for lang, m := range p.i18n {
 		for k, v := range m {
-			s.I18n[lang+":"+k] = xxh3.HashString(v)
+			s.I18n[lang+":"+k] = sumString64(v)
 		}
 	}
 	for i, k := range p.data.Keys {
-		h := xxh3.New()
+		h := newHash64()
 		gobHash(h, p.data.Vals[i])
 		s.Data["data."+k] = h.Sum64()
 	}
 	for name, a := range p.assets {
-		s.Assets["asset:"+name] = xxh3.HashString(a.stamp)
+		s.Assets["asset:"+name] = sumString64(a.stamp)
 	}
 	for _, f := range p.static {
 		s.Statics[f] = 1
@@ -568,7 +567,7 @@ func (p *Project) newState() *State {
 	for _, pg := range p.pages {
 		body := pg.bodyHash
 		for _, r := range pg.Resources {
-			body ^= xxh3.HashString(r.Name + ":" + r.stamp)
+			body ^= sumString64(r.Name + ":" + r.stamp)
 		}
 		pg.bodyHash = body
 		s.Pages[pageKey(pg)] = PageState{Meta: pg.metaHash, Body: body, Sort: pg.sortHash, File: pg.File, Group: pg.group}
@@ -775,7 +774,7 @@ func (b *Builder) dirty(p *Project, old, ns *State, outs []*output, full bool) m
 }
 
 func (p *Project) toRecord(o *output, rec *recorder, html []byte) *OutRecord {
-	r := &OutRecord{Page: pageKey(o.page), Hash: xxh3.Hash(html), Year: rec.year}
+	r := &OutRecord{Page: pageKey(o.page), Hash: sum64(html), Year: rec.year}
 	for _, id := range o.layout.files {
 		r.Templates = append(r.Templates, p.tpl.files[id])
 	}
