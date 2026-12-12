@@ -10,11 +10,11 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
+
+	"github.com/beint-no/lyn/internal/filestamp"
 )
 
 const scanMagic = "lyn-content\n"
@@ -65,11 +65,7 @@ func newScanState(prev *scanCache) *scanState {
 }
 
 func scanStamp(fi fs.FileInfo) string {
-	ino := uint64(0)
-	if st, ok := fi.Sys().(*syscall.Stat_t); ok {
-		ino = uint64(st.Ino)
-	}
-	return strconv.FormatInt(fi.Size(), 10) + ":" + strconv.FormatInt(fi.ModTime().UnixNano(), 10) + ":" + strconv.FormatUint(ino, 10)
+	return filestamp.New(fi).String()
 }
 
 func trusted(fi fs.FileInfo, start int64) bool {

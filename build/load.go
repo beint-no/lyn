@@ -497,7 +497,7 @@ func (p *Project) scanLang(l *Language, base string, ss *scanState) (*langScan, 
 			}
 			stamp := ""
 			if fi, err := d.Info(); err == nil {
-				stamp = fileStamp(fi)
+				stamp = scanStamp(fi)
 			}
 			mu.Lock()
 			sc.files = append(sc.files, rel)
@@ -508,10 +508,6 @@ func (p *Project) scanLang(l *Language, base string, ss *scanState) (*langScan, 
 	})
 	slices.Sort(sc.files)
 	return sc, err
-}
-
-func fileStamp(fi fs.FileInfo) string {
-	return fmt.Sprintf("%d:%d", fi.Size(), fi.ModTime().UnixNano())
 }
 
 func (p *Project) applyHints(old *langScan, l *Language, base string) *langScan {
@@ -555,7 +551,7 @@ func (p *Project) applyHints(old *langScan, l *Language, base string) *langScan 
 			maps.Copy(sc.stamps, old.stamps)
 			copied = true
 		}
-		sc.stamps[rel] = fileStamp(fi)
+		sc.stamps[rel] = scanStamp(fi)
 	}
 	return sc
 }
@@ -966,7 +962,7 @@ func (p *Project) loadStatic() error {
 		}
 		p.static = append(p.static, rel)
 		if fi, err := d.Info(); err == nil {
-			p.staticStamps = append(p.staticStamps, fmt.Sprintf("%d:%d", fi.Size(), fi.ModTime().UnixNano()))
+			p.staticStamps = append(p.staticStamps, scanStamp(fi))
 		} else {
 			p.staticStamps = append(p.staticStamps, "")
 		}

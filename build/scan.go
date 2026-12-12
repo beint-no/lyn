@@ -913,7 +913,11 @@ func plainJSONLD(b []byte) bool {
 		}
 	}
 	for skip(); i < len(b); skip() {
-		switch c := b[i]; c {
+		c := b[i]
+		if len(stack) == 1 && stack[0] == '[' && c != '{' && c != ',' && c != ']' {
+			return false
+		}
+		switch c {
 		case '{', '[':
 			i++
 			skip()
@@ -921,6 +925,9 @@ func plainJSONLD(b []byte) bool {
 				return false
 			}
 			if c == '{' && (len(stack) == 0 || len(stack) == 1 && stack[0] == '[') {
+				if contexts != roots {
+					return false
+				}
 				roots++
 			}
 			stack = append(stack, c)
@@ -937,7 +944,7 @@ func plainJSONLD(b []byte) bool {
 			end := i + 1
 			for end < len(b) && b[end] != '"' {
 				if b[end] == '\\' {
-					end++
+					return false
 				}
 				end++
 			}
