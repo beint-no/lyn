@@ -1,6 +1,6 @@
 # lyn
 
-Opinionated static site generator replacing Hugo for the gtm sites. README.md is
+Opinionated static site generator for the gtm sites. README.md is
 the user reference; keep it in sync with behaviour.
 
 * Go, latest stable patch release only: when Go ships a release, set the `go`
@@ -15,7 +15,9 @@ the user reference; keep it in sync with behaviour.
 * Incremental correctness: any new input a template can read must be recorded
   by the recorder (`build/render.go`) and invalidated in `Builder.dirty`. Add a
   mutation to the randomized equivalence tests for it.
-* Performance: measure with `go run ./bench/compare` before and after changes
-  to the build pipeline, and keep cold builds at least 2x faster than Hugo.
+* For build pipeline changes, compare repeated runs of the same lyn benchmarks
+  before and after the change as described in README.md. Investigate regressions
+  in time, allocations or work performed. Keep benchmarks manual. Use
+  deterministic work counts for CI regression tests. Never gate CI on timing.
 * No comments in code. `gofmt`, `go vet ./...` and `go test ./...` must pass
   before committing.
