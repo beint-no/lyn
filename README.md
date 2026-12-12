@@ -200,7 +200,8 @@ exactly one `<h1>`, `noindex` pages without the robots meta, `<img>` without
 `alt` or svg `<title>`; empty elements that scripts fill are allowed when they
 have an `id`, `data-*` or `hidden`), empty headings, `<iframe>` without
 `title`, `<label for>` without its target, JSON-LD that is invalid, lacks
-`"@context": "https://schema.org"` or has empty values, inline `<style>`,
+`"@context": "https://schema.org"` on any root object or has empty values
+(including strings of escaped whitespace), inline `<style>`,
 visible Markdown or shortcode syntax.
 
 HTML structure: a page without `<!doctype html>`, `<meta charset>`,

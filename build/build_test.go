@@ -94,6 +94,9 @@ func TestAccepts(t *testing.T) {
 		name string
 		mut  func(t *testing.T, d string)
 	}{
+		{"json-ld list with nested values", func(t *testing.T, d string) {
+			edit(t, d, "layouts/about.html", "<h1>", `<script type="application/ld+json">[{"@context":"https://schema.org","numbers":[1,2]},{"@context":"https://schema.org/","name":"A\u0020B"}]</script><h1>`)
+		}},
 		{"nested css", func(t *testing.T, d string) {
 			edit(t, d, "assets/site.css", ".prose table { border-collapse: collapse; }", ".prose { & :is(h2, h3) a::after { content: \"#\"; } table { border-collapse: collapse; } .nested { color: red; } }")
 			edit(t, d, "layouts/about.html", "<h1>", `<p class="nested">x</p><h1>`)
@@ -487,6 +490,15 @@ func TestFailures(t *testing.T) {
 		{"empty json-ld value", func(t *testing.T, d string) {
 			edit(t, d, "layouts/about.html", "<h1>", `<script type="application/ld+json">{"@context": "https://schema.org", "@type": "Organization", "telephone": ""}</script><h1>`)
 		}, "JSON-LD value .telephone is empty"},
+		{"mixed json-ld list", func(t *testing.T, d string) {
+			edit(t, d, "layouts/about.html", "<h1>", `<script type="application/ld+json">[{"@context":"https://schema.org"},42]</script><h1>`)
+		}, "JSON-LD must be an object or a list of objects"},
+		{"json-ld context required on each object", func(t *testing.T, d string) {
+			edit(t, d, "layouts/about.html", "<h1>", `<script type="application/ld+json">[{"@context":"https://schema.org","@context":"https://schema.org"},{"name":"X"}]</script><h1>`)
+		}, `JSON-LD needs "@context"`},
+		{"escaped blank json-ld value", func(t *testing.T, d string) {
+			edit(t, d, "layouts/about.html", "<h1>", `<script type="application/ld+json">{"@context":"https://schema.org","name":"\u0020\t"}</script><h1>`)
+		}, "JSON-LD value .name is empty"},
 		{"canonical to another page", func(t *testing.T, d string) {
 			edit(t, d, "layouts/base.html", `{{ if ne .Kind "404" }}<link rel="canonical" href="{{ .Permalink }}">{{ end }}`, `{{ if ne .Kind "404" }}<link rel="canonical" href="{{ site.Home.Permalink }}">{{ end }}`)
 		}, "canonical link https://example.no/ is not this page's URL https://example.no/om/"},
