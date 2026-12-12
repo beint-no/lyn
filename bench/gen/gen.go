@@ -54,7 +54,7 @@ func Plan(n int) *Site {
 	return s
 }
 
-func body(s *Site, i int, hugo bool) string {
+func body(s *Site, i int) string {
 	r := rand.New(rand.NewPCG(uint64(i), 11))
 	p := s.Pages[i]
 	var b strings.Builder
@@ -117,14 +117,14 @@ func front(title, desc, summary string, weight int) string {
 	return s + "date: 2026-05-01\n---\n"
 }
 
-func content(s *Site, dir string, hugo bool) {
+func content(s *Site, dir string) {
 	r := rand.New(rand.NewPCG(3, 3))
 	w(dir, "_index.md", front("Regnskap for små bedrifter", "Guider om regnskap, skatt og lønn for små bedrifter.", "", 0))
 	for i, sec := range s.Sections {
 		w(dir, sec+"/_index.md", front(fmt.Sprintf("Seksjon %d om %s", i, words[i%len(words)]), fmt.Sprintf("Artikler i seksjon %d med praktiske guider for små bedrifter.", i), fmt.Sprintf("Alt om %s.", words[i%len(words)]), i+1))
 	}
 	for i, p := range s.Pages {
-		w(dir, p.Section+"/"+p.Slug+"/index.md", front(p.Title, sentence(r, 14), sentence(r, 18), p.Weight)+body(s, i, hugo))
+		w(dir, p.Section+"/"+p.Slug+"/index.md", front(p.Title, sentence(r, 14), sentence(r, 18), p.Weight)+body(s, i))
 		w(dir, p.Section+"/"+p.Slug+"/illustrasjon.svg", svg)
 	}
 }
@@ -153,7 +153,7 @@ body { margin: 0; font-family: system-ui, sans-serif; line-height: 1.6; }
 
 func GenerateLyn(dir string, n int) {
 	s := Plan(n)
-	content(s, filepath.Join(dir, "content", "nb"), false)
+	content(s, filepath.Join(dir, "content", "nb"))
 	var menu strings.Builder
 	for i, sec := range s.Sections {
 		fmt.Fprintf(&menu, "        - name: Seksjon %d\n          pageRef: /%s\n          weight: %d\n", i, sec, i+1)
@@ -258,148 +258,5 @@ func GenerateLyn(dir string, n int) {
 	w(dir, "layouts/404.html", `{{ define "main" }}<h1>Fant ikke siden</h1><a href="/">Hjem</a>{{ end }}
 `)
 	w(dir, "layouts/shortcodes/tips.html", `<aside class="tips"><strong>{{ .Get "tittel" }}</strong>{{ .Inner }}</aside>
-`)
-}
-
-func GenerateHugo(dir string, n int, hooks bool) {
-	s := Plan(n)
-	content(s, filepath.Join(dir, "content"), true)
-	var menu strings.Builder
-	for i, sec := range s.Sections {
-		fmt.Fprintf(&menu, "    - name: Seksjon %d\n      pageRef: /%s\n      weight: %d\n", i, sec, i+1)
-	}
-	w(dir, "hugo.yml", `baseURL: https://example.no/
-title: Benchmark
-locale: nb-NO
-disableKinds: ["taxonomy", "term", "rss"]
-enableRobotsTXT: true
-disableHugoGeneratorInject: true
-markup:
-  goldmark:
-    renderer:
-      unsafe: true
-    parser:
-      attribute:
-        block: true
-minify:
-  minifyOutput: true
-params:
-  company: Eksempel AS
-menus:
-  main:
-`+menu.String())
-	w(dir, "i18n/nb.yml", "read_more: Les mer\ncontents: Innhold\nrelated: Relaterte artikler\narticles: artikler\nhome: Hjem\nnot_found: Fant ikke siden\n")
-	w(dir, "assets/site.css", css)
-	w(dir, "static/favicon.svg", favicon)
-	w(dir, "layouts/baseof.html", `<!doctype html>
-<html lang="{{ .Language.Lang }}">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{ .Params.seoTitle | default .Title }}</title>
-<meta name="description" content="{{ .Description }}">
-{{ if ne .Kind "404" }}<link rel="canonical" href="{{ .Permalink }}">{{ end }}
-<meta property="og:title" content="{{ .Title }}">
-{{ if ne .Kind "404" }}<meta property="og:url" content="{{ .Permalink }}">{{ end }}
-{{ with resources.Get "site.css" | minify | fingerprint }}<link rel="stylesheet" href="{{ .RelPermalink }}" integrity="{{ .Data.Integrity }}">{{ end }}
-<link rel="icon" href="/favicon.svg">
-</head>
-<body>
-{{ partial "header.html" . }}
-<main class="main">
-{{ block "main" . }}{{ end }}
-</main>
-{{ partial "footer.html" . }}
-</body>
-</html>
-`)
-	w(dir, "layouts/_partials/header.html", `<header class="header">
-<a class="brand" href="/">{{ site.Title }}</a>
-<nav class="nav">
-{{- range site.Menus.main }}
-<a class="nav-link{{ if hasPrefix page.RelPermalink .URL }} is-active{{ end }}" href="{{ .URL }}">{{ .Name }}</a>
-{{- end }}
-</nav>
-</header>
-`)
-	w(dir, "layouts/_partials/crumbs.html", `<nav class="crumbs">
-{{- range .Ancestors.Reverse }}<a href="{{ .RelPermalink }}">{{ .Title }}</a> / {{ end -}}
-<span>{{ .Title }}</span>
-</nav>
-`)
-	w(dir, "layouts/_partials/footer.html", `<footer class="footer">
-<div class="footer-links">
-{{- range site.Home.Sections }}<a href="{{ .RelPermalink }}">{{ .Title }}</a>{{ end -}}
-</div>
-<p>© {{ site.Params.company }}</p>
-</footer>
-`)
-	w(dir, "layouts/_partials/card.html", `<article class="card">
-{{- with .Resources.Get "illustrasjon.svg" }}{{ $size := findRESubmatch `+"`"+`viewBox="0 0 (\d+) (\d+)"`+"`"+` .Content 1 }}<img class="card-img" src="{{ .RelPermalink }}" alt="" width="{{ index $size 0 1 }}" height="{{ index $size 0 2 }}" loading="lazy">{{ end -}}
-<h2 class="card-title"><a href="{{ .RelPermalink }}">{{ .Title }}</a></h2>
-<p>{{ .Summary }}</p>
-</article>
-`)
-	w(dir, "layouts/single.html", `{{ define "main" }}
-{{ partial "crumbs.html" . }}
-<article class="prose">
-<h1>{{ .Title }}</h1>
-<nav class="toc"><h2>{{ T "contents" }}</h2>{{ .TableOfContents }}</nav>
-{{ .Content }}
-</article>
-<h2>{{ T "related" }}</h2>
-<div class="related">
-{{- range first 6 (where .Parent.RegularPages "Path" "!=" .Path) }}{{ partial "card.html" . }}{{ end -}}
-</div>
-{{ end }}
-`)
-	w(dir, "layouts/section.html", `{{ define "main" }}
-{{ partial "crumbs.html" . }}
-<h1>{{ .Title }}</h1>
-<p>{{ .Summary }}</p>
-<div class="cards">
-{{- range .RegularPages }}{{ partial "card.html" . }}{{ end -}}
-</div>
-{{ end }}
-`)
-	w(dir, "layouts/home.html", `{{ define "main" }}
-<h1>{{ .Title }}</h1>
-{{- range .Sections }}
-<section>
-<h2><a href="{{ .RelPermalink }}">{{ .Title }}</a> <span class="count">{{ len .RegularPages }} {{ T "articles" }}</span></h2>
-<div class="cards">{{ range first 3 .RegularPages }}{{ partial "card.html" . }}{{ end }}</div>
-<a href="{{ .RelPermalink }}">{{ T "read_more" }}</a>
-</section>
-{{- end }}
-{{ end }}
-`)
-	w(dir, "layouts/404.html", `{{ define "main" }}<h1>{{ T "not_found" }}</h1><a href="/">{{ T "home" }}</a>{{ end }}
-`)
-	w(dir, "layouts/_shortcodes/tips.html", `<aside class="tips"><strong>{{ .Get "tittel" }}</strong>{{ .Inner | .Page.RenderString }}</aside>
-`)
-	if !hooks {
-		return
-	}
-	w(dir, "layouts/_markup/render-link.html", `{{- $u := urls.Parse .Destination -}}
-{{- $href := .Destination -}}
-{{- if and (eq $u.Scheme "") (ne $u.Path "") -}}
-  {{- $target := site.GetPage $u.Path | default (.Page.GetPage $u.Path) -}}
-  {{- if not $target -}}{{- errorf "Broken internal link %q on %s" .Destination .Page.File.Path -}}{{- end -}}
-  {{- if $u.Fragment -}}
-    {{- if not ($target.Fragments.Identifiers.Contains $u.Fragment) -}}{{- errorf "Broken fragment %q on %s" .Destination .Page.File.Path -}}{{- end -}}
-    {{- $href = printf "%s#%s" $target.RelPermalink $u.Fragment -}}
-  {{- else -}}
-    {{- $href = $target.RelPermalink -}}
-  {{- end -}}
-{{- end -}}
-<a href="{{ $href | safeURL }}"{{ with .Title }} title="{{ . }}"{{ end }}>{{ .Text }}</a>
-{{- /**/ -}}
-`)
-	w(dir, "layouts/_markup/render-image.html", `{{- $img := .Page.Resources.Get .Destination -}}
-{{- if not $img -}}{{- errorf "Broken image %q on %s" .Destination .Page.File.Path -}}{{- end -}}
-{{- $size := "" -}}
-{{- with findRESubmatch `+"`"+`viewBox="0 0 (\d+) (\d+)"`+"`"+` $img.Content 1 -}}{{- $size = printf " width=\"%s\" height=\"%s\"" (index . 0 1) (index . 0 2) -}}{{- end -}}
-<img src="{{ $img.RelPermalink }}" alt="{{ .Text }}"{{ $size | safeHTMLAttr }}{{ if .Ordinal }} loading="lazy" decoding="async"{{ end }}>
-{{- /**/ -}}
 `)
 }

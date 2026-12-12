@@ -360,27 +360,36 @@ of edits (bodies, titles, weights, added and removed pages, templates, CSS,
 i18n, config, images, deleted output) and checks that incremental output is
 byte-identical to a cold build.
 
-## Results
-
-lyn builds all 72 sites of a production marketing repository (32,961 pages,
-previously Hugo with link-checking render hooks). Cold builds of the whole fleet take
-3.9 s instead of 32.4 s (8.3×), no-change rebuilds 1.1 s (29×), a one-line content edit
-in every site 1.2 s, and single edits in `lyn serve` re-render only the affected pages
-(3–90 ms on 100–10,000 pages, 6–25× faster than `hugo server`). Every check that used
-to run as separate scripts after Hugo now runs inside the build. The migration surfaced
-real defects on the live sites: auto-generated section pages with broken titles and no description, layouts
-that did not exist (silently falling back), stray tool output and raw LaTeX in published
-articles, empty company details and labels, and thousands of
-unused front matter values, parameters, translations and CSS rules.
-
 ## Development
 
-```
-go test ./...
-go test ./bench -bench . -run x
-go run ./bench/compare -sizes 100,1000,5000 -lyn $(which lyn)
+Run `gofmt -l .`, `go vet ./...` and `go test ./...` before committing.
+CI checks formatting, vet and tests. `TestIncrementalWork` checks how many
+pages lyn renders, reuses and writes on a fixed site. An unchanged rebuild
+must reuse every page. A body edit must write only the edited page. These
+checks run with both a fresh builder and the builder reused by `lyn serve`.
+
+### Manual benchmarks
+
+Compare lyn revisions on the same machine with the same Go version and
+benchmark fixtures. Run this on the baseline revision, then repeat on the
+candidate revision with the output redirected to `/tmp/lyn-after.txt`.
+
+```sh
+go test ./bench -run '^$' -bench . -benchmem -count=10 > /tmp/lyn-before.txt
 ```
 
-`bench/compare` generates the same site for Hugo (with link and image check
-hooks like `themes/common`) and lyn, then compares cold builds, no-change
-rebuilds and incremental edits (Hugo via `hugo server`).
+Compare the samples with `benchstat` and investigate regressions in time,
+allocations and the number of pages rendered or written per edit.
+
+```sh
+go run golang.org/x/perf/cmd/benchstat@latest /tmp/lyn-before.txt /tmp/lyn-after.txt
+```
+
+The benchmarks generate sites with 100, 1,000 and 5,000 articles. They measure
+loading, cold builds without `public/` or `.lyn/`, unchanged rebuilds, and
+edits to a body, title or shared partial. `Build` edits reload saved state.
+`Serve` edits reuse a builder and report the changed path directly. Timings
+exclude fixture setup, editing, process startup and watcher polling.
+
+To focus on one workload, use a filter such as
+`-bench '^BenchmarkBuild$/^1000$/^ServeBody$'`. Benchmarks run only on demand.
