@@ -1162,6 +1162,8 @@ func (p *Project) checkSelfLinks(pg *Page, r *OutRecord, out, head string) {
 	for _, a := range r.Scan.Alts {
 		lang, href, _ := strings.Cut(a, " ")
 		switch {
+		case !strings.HasPrefix(href, "https://"):
+			p.report(at{out: out}, findLink, href, "hreflang %s link %s must be an absolute https:// URL; use .Permalink", lang, href)
 		case !own[href] && (href == p.BaseURL || strings.HasPrefix(href, p.BaseURL+"/")):
 			p.report(at{out: out}, findLink, href, "hreflang %s link %s is neither this page nor one of its translations", lang, href)
 		case href == self && lang != "x-default":
