@@ -1046,22 +1046,15 @@ func (p *Project) sitemap(records map[string]*OutRecord) []byte {
 			if !pg.Lastmod.IsZero() {
 				b.WriteString("<lastmod>" + pg.Lastmod.Format("2006-01-02") + "</lastmod>")
 			}
-			if len(pg.Translations) > 0 {
-				all := append(Pages{pg}, pg.Translations...)
-				var defPage *Page
-				for _, l := range p.Languages {
-					for _, t := range all {
-						if t.Lang == l && !t.NoIndex {
-							fmt.Fprintf(&b, `<xhtml:link rel="alternate" hreflang="%s" href="%s"/>`, l.Locale, escapeHTML(nil, p.BaseURL+t.RelPermalink))
-							if l == p.Languages[0] {
-								defPage = t
-							}
-						}
+			for _, alt := range r.Scan.Alts {
+				lang, href, _ := strings.Cut(alt, " ")
+				if path, local := strings.CutPrefix(href, p.BaseURL+"/"); local {
+					target := records[path+"index.html"]
+					if target == nil || target.Scan.NoIndex {
+						continue
 					}
 				}
-				if defPage != nil {
-					fmt.Fprintf(&b, `<xhtml:link rel="alternate" hreflang="x-default" href="%s"/>`, escapeHTML(nil, p.BaseURL+defPage.RelPermalink))
-				}
+				fmt.Fprintf(&b, `<xhtml:link rel="alternate" hreflang="%s" href="%s"/>`, escapeHTML(nil, lang), escapeHTML(nil, href))
 			}
 			b.WriteString("</url>\n")
 		}

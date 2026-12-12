@@ -72,12 +72,20 @@ params:
     email: post@example.no
 ```
 
-The first language is served at `/`, others at `/<code>/`. Pages with the same
-path in different languages are translations of each other; a page whose
+The first language is served at `/`, others at `/<code>/`. Lyn groups pages
+with the same path across languages for `.AllTranslations`. A page whose
 translated path differs declares `translationOf: /path/` (the first language's
-path), which must exist and be claimed once. Template text that differs per
-language belongs in `i18n/`; a single-language site has no `i18n/` and writes
-its text in templates (or `params` when several templates share it). `endpoints` lists paths served by the Worker (form
+path), which must exist and be claimed once.
+
+The sitemap takes its language
+alternates from the rendered `<link rel="alternate" hreflang="…">` tags,
+including `x-default`. Use absolute HTTPS URLs (`.Permalink`). Only render
+these tags for actual variants of a page. Identical paths alone add no
+alternates to the sitemap, and local noindex targets are excluded.
+
+Template text that differs per language belongs in `i18n/`. A single-language
+site has no `i18n/` and writes its text in templates (or `params` when several
+templates share it). `endpoints` lists paths served by the Worker (form
 handlers) so links to them are valid. Links to other lyn sites in the same repository (any folder with a `site.yml`
 below the nearest `.git`, matched by `baseURL`) are checked against that site's
 pages, bundle files, static files, generated files, endpoints and redirects at build

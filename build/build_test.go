@@ -652,6 +652,9 @@ func TestFailures(t *testing.T) {
 		{"canonical on 404", func(t *testing.T, d string) {
 			edit(t, d, "layouts/base.html", `{{ if ne .Kind "404" }}<link rel="canonical" href="{{ .Permalink }}">{{ end }}`, `<link rel="canonical" href="{{ .Permalink }}">`)
 		}, "the 404 page must not have a canonical link"},
+		{"relative hreflang", func(t *testing.T, d string) {
+			edit(t, d, "layouts/base.html", `<link rel="icon"`, `<link rel="alternate" hreflang="nb" href="{{ .RelPermalink }}"><link rel="icon"`)
+		}, "must be an absolute https:// URL"},
 		{"hreflang to unrelated page", func(t *testing.T, d string) {
 			edit(t, d, "layouts/base.html", `<link rel="icon"`, `<link rel="alternate" hreflang="nb-NO" href="{{ .Permalink }}"><link rel="alternate" hreflang="x-default" href="https://example.no/om/"><link rel="icon"`)
 		}, "hreflang x-default link https://example.no/om/ is neither this page nor one of its translations"},
@@ -1214,10 +1217,17 @@ func bilingual(t *testing.T) string {
 
 func TestTranslationOf(t *testing.T) {
 	d := bilingual(t)
+	edit(t, d, "layouts/base.html", "</head>", `{{ if and .IsPage .IsTranslated }}
+		{{ range .AllTranslations }}<link rel="alternate" hreflang="{{ .Language.Locale }}" href="{{ .Permalink }}">{{ end }}
+		<link rel="alternate" hreflang="x-default" href="{{ (index .AllTranslations 0).Permalink }}">
+	{{ end }}</head>`)
 	if err := buildErr(d); err != nil {
 		t.Fatal(err)
 	}
 	sm, _ := os.ReadFile(filepath.Join(d, "public/sitemap.xml"))
+	if strings.Contains(string(sm), `href="https://example.no/en/"`) {
+		t.Fatalf("sitemap inferred alternate links absent from the home pages:\n%s", sm)
+	}
 	if !strings.Contains(string(sm), `hreflang="en-GB" href="https://example.no/en/guides/vat/"`) {
 		t.Fatalf("translations not linked:\n%s", sm)
 	}
@@ -1228,6 +1238,31 @@ func TestTranslationOf(t *testing.T) {
 	if err := buildErr(d); err == nil || !strings.Contains(err.Error(), "translationOf /guider/finnes-ikke/ is not a nb page") {
 		t.Fatalf("got %v", err)
 	}
+}
+
+func TestSitemapAlternatesFollowRenderedHead(t *testing.T) {
+	d := bilingual(t)
+	edit(t, d, "layouts/base.html", "</head>", `{{ if or .IsHome (eq .Layout "about") }}
+		{{ range .AllTranslations }}<link rel="alternate" hreflang="{{ .Language.Code }}" href="{{ .Permalink }}">{{ end }}
+		<link rel="alternate" hreflang="x-default" href="{{ (index .AllTranslations 0).Permalink }}">
+	{{ end }}</head>`)
+	check := func(wantLinks int) {
+		t.Helper()
+		if _, err := NewBuilder(d).Build(); err != nil {
+			t.Fatal(err)
+		}
+		sm, err := os.ReadFile(filepath.Join(d, "public/sitemap.xml"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bytes.Count(sm, []byte("<xhtml:link ")) != wantLinks || !bytes.Contains(sm, []byte(`hreflang="nb" href="https://example.no/"`)) {
+			t.Fatalf("expected %d rendered links including nb:\n%s", wantLinks, sm)
+		}
+	}
+	check(12)
+	check(12)
+	edit(t, d, "layouts/base.html", "</head>", `{{ if eq .RelPermalink "/en/about/" }}<meta name="robots" content="noindex">{{ end }}</head>`)
+	check(8)
 }
 
 func TestMemoKeysNeverCollide(t *testing.T) {
