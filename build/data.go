@@ -197,7 +197,7 @@ func (p *Project) loadAssets() error {
 		p.assets[rel] = res
 		stamps.Go(func() {
 			if fi, err := d.Info(); err == nil {
-				res.stamp = fileStamp(fi)
+				res.stamp = scanStamp(fi)
 			}
 		})
 		return nil

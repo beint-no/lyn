@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"io/fs"
+	"maps"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
@@ -1297,6 +1298,110 @@ func TestErrorLocations(t *testing.T) {
 				if !strings.Contains(err.Error(), w) {
 					t.Errorf("got:\n%v\nwant a line containing %q", err, w)
 				}
+			}
+		})
+	}
+}
+
+func TestServeRecoversContentAfterConfigError(t *testing.T) {
+	dir := site(t)
+	b := NewBuilder(dir)
+	if _, err := b.Build(); err != nil {
+		t.Fatal(err)
+	}
+	edit(t, dir, "site.yml", "baseURL:", "badKey:")
+	b.Changed(filepath.Join(dir, "site.yml"), false)
+	const page = "content/nb/guider/mva/index.md"
+	edit(t, dir, page, "Frister", "Betalingsfrister")
+	b.Changed(filepath.Join(dir, page), false)
+	if _, err := b.Build(); err == nil || !strings.Contains(err.Error(), "badKey") {
+		t.Fatalf("expected config error, got %v", err)
+	}
+	edit(t, dir, "site.yml", "badKey:", "baseURL:")
+	b.Changed(filepath.Join(dir, "site.yml"), false)
+	if _, err := b.Build(); err != nil {
+		t.Fatal(err)
+	}
+	html, err := os.ReadFile(filepath.Join(dir, "public/guider/mva/index.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(html, []byte("Betalingsfrister")) {
+		t.Fatal("content edit lost after fixing site.yml")
+	}
+}
+
+func TestIncrementalAtomicReplacement(t *testing.T) {
+	for _, tc := range []struct{ file, old, new string }{
+		{"assets/site.css", "#1768ef", "#123456"},
+		{"static/favicon.svg", "#1768ef", "#123456"},
+		{"content/nb/guider/mva/mva.svg", "#eee", "#aaa"},
+	} {
+		t.Run(tc.file, func(t *testing.T) {
+			dir := site(t)
+			if _, err := NewBuilder(dir).Build(); err != nil {
+				t.Fatal(err)
+			}
+			src := filepath.Join(dir, tc.file)
+			fi, err := os.Stat(src)
+			if err != nil {
+				t.Fatal(err)
+			}
+			data, err := os.ReadFile(src)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Contains(data, []byte(tc.old)) {
+				t.Fatalf("missing %q in %s", tc.old, src)
+			}
+			tmp := src + ".tmp"
+			if err := os.WriteFile(tmp, bytes.Replace(data, []byte(tc.old), []byte(tc.new), 1), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chtimes(tmp, fi.ModTime(), fi.ModTime()); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Rename(tmp, src); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := NewBuilder(dir).Build(); err != nil {
+				t.Fatal(err)
+			}
+			cold := t.TempDir()
+			copyTree(t, dir, cold)
+			if err := buildErr(cold); err != nil {
+				t.Fatal(err)
+			}
+			if !maps.Equal(snapshot(t, filepath.Join(dir, "public")), snapshot(t, filepath.Join(cold, "public"))) {
+				t.Fatal("incremental output differs from cold build after replacement")
+			}
+		})
+	}
+}
+
+func TestRetryFailedOutput(t *testing.T) {
+	for _, restart := range []bool{false, true} {
+		t.Run(fmt.Sprintf("restart=%t", restart), func(t *testing.T) {
+			dir := site(t)
+			target := filepath.Join(dir, "public/guider/mva/index.html")
+			if err := os.MkdirAll(target, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			b := NewBuilder(dir)
+			if _, err := b.Build(); err == nil || !strings.Contains(err.Error(), target) {
+				t.Fatalf("expected write error for %s, got %v", target, err)
+			}
+			if err := os.Remove(target); err != nil {
+				t.Fatal(err)
+			}
+			if restart {
+				b = NewBuilder(dir)
+			}
+			if _, err := b.Build(); err != nil {
+				t.Fatal(err)
+			}
+			if data, err := os.ReadFile(target); err != nil || len(data) == 0 {
+				t.Fatalf("missing output after retry: %v", err)
 			}
 		})
 	}

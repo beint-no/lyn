@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -301,6 +302,7 @@ func (b *Builder) Build() (*Result, error) {
 		ss = nil
 	}
 	if err != nil {
+		b.cache.scans = nil
 		if ss != nil {
 			b.saveScan(ss.save())
 		}
@@ -310,7 +312,7 @@ func (b *Builder) Build() (*Result, error) {
 	t = phase("load", t)
 	p.prepare()
 	old := b.state
-	if old != nil && old.OutID != dirID(p.Out) {
+	if old != nil && (old.OutID == "" || old.OutID != dirID(p.Out)) {
 		old = nil
 	}
 	full := old == nil || old.Config != p.configHash
@@ -445,7 +447,7 @@ func (b *Builder) Build() (*Result, error) {
 		target := filepath.Join(p.Out, name)
 		if cur, err := os.ReadFile(target); err != nil || !bytes.Equal(cur, data) {
 			if err := writeFile(target, data); err != nil {
-				p.errs.add("%v", err)
+				wr.fail(err)
 			}
 		}
 	}
@@ -459,7 +461,9 @@ func (b *Builder) Build() (*Result, error) {
 	}
 	p.resolveIssues()
 	t = phase("check", t)
-	ns.OutID = dirID(p.Out)
+	if !wr.failed.Load() {
+		ns.OutID = dirID(p.Out)
+	}
 	if err := b.saveState(ns); err != nil {
 		p.errs.add("saving build state: %v", err)
 	}
@@ -843,6 +847,12 @@ type writers struct {
 	done      sync.WaitGroup
 	p         *Project
 	dirs      sync.Map
+	failed    atomic.Bool
+}
+
+func (w *writers) fail(err error) {
+	w.failed.Store(true)
+	w.p.errs.add("%v", err)
 }
 
 func (w *writers) mkdir(dir string) {
@@ -868,14 +878,14 @@ func (p *Project) startWriters() *writers {
 				} else if j.res != nil {
 					b, err := p.resourceBytes(j.res)
 					if err != nil {
-						p.errs.add("%v", err)
+						w.fail(err)
 						continue
 					}
 					data = b
 				} else if j.src != "" {
 					b, err := os.ReadFile(j.src)
 					if err != nil {
-						p.errs.add("%v", err)
+						w.fail(err)
 						continue
 					}
 					data = b
@@ -885,7 +895,7 @@ func (p *Project) startWriters() *writers {
 				}
 				w.mkdir(path.Dir(j.dst))
 				if err := writeFile(filepath.Join(p.Out, filepath.FromSlash(j.dst)), data); err != nil {
-					p.errs.add("%v", err)
+					w.fail(err)
 				}
 				if j.pooled {
 					putBuf(data)

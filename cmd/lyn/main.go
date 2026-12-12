@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/beint-no/lyn/build"
+	"github.com/beint-no/lyn/internal/filestamp"
 )
 
 const usage = `lyn builds a site into public/ and fails on anything broken or unused.
@@ -78,13 +79,8 @@ type server struct {
 	clients map[chan struct{}]bool
 }
 
-type fileStamp struct {
-	mod  int64
-	size int64
-}
-
-func scanTree(root string) map[string]fileStamp {
-	stamps := map[string]fileStamp{}
+func scanTree(root string) map[string]filestamp.Stamp {
+	stamps := map[string]filestamp.Stamp{}
 	entries, err := os.ReadDir(root)
 	if err == nil {
 		for _, e := range entries {
@@ -92,7 +88,7 @@ func scanTree(root string) map[string]fileStamp {
 				continue
 			}
 			if fi, err := e.Info(); err == nil {
-				stamps[filepath.Join(root, e.Name())] = fileStamp{mod: fi.ModTime().UnixNano(), size: fi.Size()}
+				stamps[filepath.Join(root, e.Name())] = filestamp.New(fi)
 			}
 		}
 	}
@@ -102,7 +98,7 @@ func scanTree(root string) map[string]fileStamp {
 				return nil
 			}
 			if fi, err := e.Info(); err == nil {
-				stamps[p] = fileStamp{mod: fi.ModTime().UnixNano(), size: fi.Size()}
+				stamps[p] = filestamp.New(fi)
 			}
 			return nil
 		})

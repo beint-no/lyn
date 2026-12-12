@@ -347,14 +347,17 @@ hashes inputs, re-renders only pages whose recorded inputs changed, rewrites
 only changed files and re-runs all site-wide checks on the stored records, so
 an incremental build reports exactly the errors a cold build would.
 Content folders and `index.md` files whose size, modification time and inode
-are unchanged are not read again, and minified CSS and JS are reused
+are unchanged are not read again. The same three checks detect replacements of
+assets, static files and page resources. Minified CSS and JS are reused
 (`.lyn/content`). Build state appends changed entries and records removals.
 Both cache files are compacted when their accumulated changes grow too large.
+If writing output fails, the next build regenerates the full site.
 `lyn serve` additionally reuses its content scan and re-reads only the files
-the watcher reports. A randomized test applies hundreds of edits (bodies,
-titles, weights, added and removed pages, templates, CSS, i18n, config,
-images, deleted output) and checks that incremental output is byte-identical
-to a cold build.
+the watcher reports. After a load error it rescans content on the next build so
+changes made during the error are included. A randomized test applies hundreds
+of edits (bodies, titles, weights, added and removed pages, templates, CSS,
+i18n, config, images, deleted output) and checks that incremental output is
+byte-identical to a cold build.
 
 ## Results
 
