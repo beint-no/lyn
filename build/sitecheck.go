@@ -112,11 +112,6 @@ func (p *Project) checkImageSizes(records map[string]*OutRecord, outKeys []strin
 			known[r.RelPermalink] = [2]int{r.w, r.h}
 		}
 	}
-	for _, pg := range p.pages {
-		if pg.card != nil {
-			known[pg.card.RelPermalink] = [2]int{cardW, cardH}
-		}
-	}
 	p.staticSizes.Range(func(k, v any) bool {
 		known[k.(string)] = v.([2]int)
 		return true
