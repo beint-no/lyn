@@ -19,7 +19,9 @@ lyn version         print the lyn version
 distinct external URL once (four at a time per host), fails on links that answer 404
 or 410 or whose host does not exist, and lists the links it could not verify (servers
 that refuse automated requests, errors and timeouts) without failing. Links to other
-lyn sites in the repository are skipped; the build already checks them.
+lyn sites in the repository are skipped because the build already checks them.
+Connection hints (`preconnect` and `dns-prefetch`) declare hosts without fetching
+a resource. They still require allowed external hosts and cannot keep a file in use.
 
 Install or update with `go install github.com/beint-no/lyn/cmd/lyn@latest`.
 

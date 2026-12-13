@@ -7,7 +7,7 @@ import (
 	"slices"
 )
 
-const stateMagic = "lyn-state-v14\n"
+const stateMagic = "lyn-state-v15\n"
 
 type stateWriter struct {
 	buf  []byte
