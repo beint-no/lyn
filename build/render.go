@@ -28,6 +28,7 @@ type recorder struct {
 	i18n       []int32
 	reads      []uint64
 	res        []int32
+	inline     []int32
 	shortcodes []string
 	year       bool
 }
@@ -91,6 +92,7 @@ func (r *recorder) merge(o *recorder) {
 	r.i18n = append(r.i18n, o.i18n...)
 	r.reads = append(r.reads, o.reads...)
 	r.res = append(r.res, o.res...)
+	r.inline = append(r.inline, o.inline...)
 	r.shortcodes = append(r.shortcodes, o.shortcodes...)
 	r.year = r.year || o.year
 }
@@ -116,6 +118,7 @@ func (r *recorder) compact() {
 	r.i18n = compactSorted(r.i18n)
 	r.reads = compactSorted(r.reads)
 	r.res = compactSorted(r.res)
+	r.inline = compactSorted(r.inline)
 	r.shortcodes = compactSorted(r.shortcodes)
 }
 

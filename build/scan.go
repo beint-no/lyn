@@ -581,8 +581,15 @@ func scanHTML(b []byte) Scan {
 					} else {
 						s.ScriptIDs = append(s.ScriptIDs, sr.ids...)
 					}
+				case "application/json":
+					if bytes.Contains(body, []byte(".svg")) || bytes.Contains(body, []byte(".avif")) {
+						var v any
+						if json.Unmarshal(body, &v) == nil {
+							s.imageLinks(v, false)
+						}
+					}
 				case "application/ld+json":
-					if msg := checkJSONLD(body); msg != "" {
+					if msg := s.checkJSONLD(body); msg != "" {
 						errf(at, []string{"ld+json"}, "%s", msg)
 					}
 				}
@@ -845,7 +852,32 @@ func badContactLink(href string) string {
 	return ""
 }
 
-func checkJSONLD(body []byte) string {
+func (s *Scan) imageLinks(v any, image bool) {
+	switch x := v.(type) {
+	case string:
+		if image && !strings.HasPrefix(x, "#") {
+			s.Links = append(s.Links, x)
+		}
+	case []any:
+		for _, item := range x {
+			s.imageLinks(item, image)
+		}
+	case map[string]any:
+		isImage := image || x["@type"] == "ImageObject"
+		for _, key := range sortedKeys(x) {
+			switch key {
+			case "image", "logo", "thumbnailUrl", "primaryImageOfPage":
+				s.imageLinks(x[key], true)
+			case "url", "contentUrl":
+				s.imageLinks(x[key], isImage)
+			default:
+				s.imageLinks(x[key], false)
+			}
+		}
+	}
+}
+
+func (s *Scan) checkJSONLD(body []byte) string {
 	if json.Valid(body) && plainJSONLD(body) {
 		return ""
 	}
@@ -866,6 +898,7 @@ func checkJSONLD(body []byte) string {
 			return `JSON-LD needs "@context": "https://schema.org"`
 		}
 	}
+	s.imageLinks(v, false)
 	if p := emptyJSON(v, ""); p != "" {
 		return fmt.Sprintf("JSON-LD value %s is empty; fill it or leave the property out", p)
 	}
@@ -953,6 +986,16 @@ func plainJSONLD(b []byte) bool {
 				return false
 			}
 			top := len(stack) == 1 && stack[0] == '{' || len(stack) == 2 && stack[0] == '[' && stack[1] == '{'
+			switch string(s) {
+			case "image", "logo", "thumbnailUrl", "primaryImageOfPage":
+				if key {
+					return false
+				}
+			case "ImageObject":
+				if !key {
+					return false
+				}
+			}
 			if key && top && string(s) == "@context" {
 				j := end + 1
 				for j < len(b) && (isSpace(b[j]) || b[j] == ':') {

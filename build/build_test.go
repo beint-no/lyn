@@ -89,11 +89,30 @@ func TestExampleBuilds(t *testing.T) {
 	}
 }
 
+const fixtureSVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="20"/></svg>`
+
 func TestAccepts(t *testing.T) {
 	cases := []struct {
 		name string
 		mut  func(t *testing.T, d string)
 	}{
+		{"bundle svg inlined", func(t *testing.T, d string) {
+			write(t, d, "content/nb/guider/lonn/inline.svg", fixtureSVG)
+			edit(t, d, "layouts/page.html", "<h1>", `{{ with .Resources.Get "inline.svg" }}{{ .Content }}{{ end }}<h1>`)
+		}},
+		{"image in structured data", func(t *testing.T, d string) {
+			write(t, d, "static/images/schema.svg", fixtureSVG)
+			edit(t, d, "layouts/about.html", "<h1>", `<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"image":[{"@type":"ImageObject","url":"https://example.no/images/schema.svg"}]}]}</script><h1>`)
+		}},
+		{"three stylesheets link images", func(t *testing.T, d string) {
+			for _, dir := range []string{"a", "b"} {
+				write(t, d, "static/"+dir+"/style.css", `body {background:url(pic.svg)}`)
+				write(t, d, "static/"+dir+"/pic.svg", fixtureSVG)
+				edit(t, d, "layouts/base.html", "</head>", `<link rel="stylesheet" href="/`+dir+`/style.css"></head>`)
+			}
+			write(t, d, "content/nb/guider/lonn/pic.svg", fixtureSVG)
+			edit(t, d, "assets/site.css", "body {", "body { background: url(../guider/lonn/pic.svg);")
+		}},
 		{"json-ld list with nested values", func(t *testing.T, d string) {
 			edit(t, d, "layouts/about.html", "<h1>", `<script type="application/ld+json">[{"@context":"https://schema.org","numbers":[1,2]},{"@context":"https://schema.org/","name":"A\u0020B"}]</script><h1>`)
 		}},
@@ -188,6 +207,29 @@ func TestAccepts(t *testing.T) {
 				t.Fatal(err)
 			}
 		})
+	}
+}
+
+func TestLastImageReference(t *testing.T) {
+	d := site(t)
+	const file = "content/nb/guider/lonn/index.md"
+	const image = "content/nb/guider/lonn/local.svg"
+	write(t, d, image, fixtureSVG)
+	edit(t, d, "layouts/page.html", "<h1>", `{{ with .Resources.Get "local.svg" }}{{ .Height }}{{ end }}<h1>`)
+	edit(t, d, file, "Lønn kjøres", "![Sirkel](local.svg)\n\nLønn kjøres")
+	if _, err := NewBuilder(d).Build(); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := NewBuilder(d).Build(); err != nil || res.Rendered != 0 {
+		t.Fatalf("unchanged: %v, %v", res, err)
+	}
+	edit(t, d, file, "![Sirkel](local.svg)\n\n", "")
+	if _, err := NewBuilder(d).Build(); err == nil || !strings.Contains(err.Error(), image+": bundle file is never used") {
+		t.Fatalf("expected orphan error after edit, got %v", err)
+	}
+	edit(t, d, file, "Lønn kjøres", "![Sirkel](local.svg)\n\nLønn kjøres")
+	if _, err := NewBuilder(d).Build(); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -327,6 +369,35 @@ func TestFailures(t *testing.T) {
 		{"unused shortcode", func(t *testing.T, d string) {
 			write(t, d, "layouts/shortcodes/ghost.html", `<p>x</p>`)
 		}, "shortcode is never used"},
+		{"bundle lookup without output", func(t *testing.T, d string) {
+			write(t, d, "content/nb/guider/lonn/unused.svg", fixtureSVG)
+			edit(t, d, "layouts/page.html", "<h1>", `{{ with .Resources.Get "unused.svg" }}{{ .Width }}{{ end }}<h1>`)
+		}, "unused.svg: bundle file is never used"},
+		{"loop skips image", func(t *testing.T, d string) {
+			write(t, d, "content/nb/guider/lonn/skip.svg", fixtureSVG)
+			edit(t, d, "layouts/page.html", "<h1>", `{{ range .Resources }}{{ if eq .Name "show.svg" }}{{ .Content }}{{ end }}{{ end }}<h1>`)
+		}, "skip.svg: bundle file is never used"},
+		{"unused asset URL", func(t *testing.T, d string) {
+			write(t, d, "assets/drop.svg", fixtureSVG)
+			edit(t, d, "layouts/page.html", "<h1>", `{{ $dropped := (asset "drop.svg").RelPermalink }}<h1>`)
+		}, "assets/drop.svg: asset is never used"},
+		{"unused inline SVG", func(t *testing.T, d string) {
+			write(t, d, "assets/drop.svg", fixtureSVG)
+			edit(t, d, "layouts/page.html", "<h1>", `{{ with asset "drop.svg" }}{{ $dropped := .Content }}{{ end }}<h1>`)
+		}, "assets/drop.svg: asset is never used"},
+		{"json-ld image missing", func(t *testing.T, d string) {
+			edit(t, d, "layouts/about.html", "<h1>", `<script type="application/ld+json">{"@context":"https://schema.org","image":"https://example.no/missing.svg"}</script><h1>`)
+		}, "broken link https://example.no/missing.svg"},
+		{"missing local absolute css image", func(t *testing.T, d string) {
+			edit(t, d, "assets/site.css", "body {", "body {background:url(https://example.no/missing.svg);")
+		}, "url(https://example.no/missing.svg) does not exist"},
+		{"unreachable stylesheets", func(t *testing.T, d string) {
+			write(t, d, "static/a.css", "@import url(b.css);")
+			write(t, d, "static/b.css", "@import url(a.css);")
+		}, "static/a.css: file is never referenced"},
+		{"unused worksheet", func(t *testing.T, d string) {
+			write(t, d, "static/downloads/sheet.txt", "Amount")
+		}, "static/downloads/sheet.txt: file is never referenced"},
 		{"unused bundle file", func(t *testing.T, d string) {
 			write(t, d, "content/nb/guider/lonn/x.svg", `<svg xmlns="http://www.w3.org/2000/svg"/>`)
 		}, "bundle file is never used"},
@@ -953,6 +1024,17 @@ func extraPages(d string) []string {
 }
 
 var mutations = []mutation{
+	{"toggle inline svg", func(t testing.TB, d string, r *rand.Rand, n int) {
+		write(t, d, "content/nb/guider/lonn/inline.svg", fixtureSVG)
+		path := "layouts/page.html"
+		raw, _ := os.ReadFile(filepath.Join(d, path))
+		const mark = `{{ with .Resources.Get "inline.svg" }}{{ .Content }}{{ end }}`
+		next := strings.ReplaceAll(string(raw), mark, "")
+		if r.IntN(2) == 0 {
+			next = strings.Replace(next, "<h1>", mark+"<h1>", 1)
+		}
+		write(t, d, path, next)
+	}},
 	{"custom social image", func(t testing.TB, d string, r *rand.Rand, n int) {
 		f := filepath.Join("static", ogName)
 		if r.IntN(2) == 0 && exists(filepath.Join(d, f)) {

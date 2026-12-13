@@ -78,7 +78,7 @@ func (p *Project) check(old, ns *State, files map[string]bool) {
 	usedBodies := usedKeys(records, func(r *OutRecord) []string { return r.Bodies })
 	usedI18n := usedKeys(records, func(r *OutRecord) []string { return r.I18n })
 	reads := usedKeys(records, func(r *OutRecord) []string { return r.Reads })
-	usedRes := usedKeys(records, func(r *OutRecord) []string { return r.Res })
+	inlined := map[string]bool{}
 	classes := map[string]string{}
 	dataAttrs := map[string]string{}
 	varDefs := map[string]string{}
@@ -101,6 +101,9 @@ func (p *Project) check(old, ns *State, files map[string]bool) {
 	for _, out := range outKeys {
 		r := records[out]
 		pg := pageByKey[r.Page]
+		for _, key := range r.Inline {
+			inlined[key] = true
+		}
 		url := "/" + strings.TrimSuffix(out, "index.html")
 		where := url
 		if pg != nil && pg.File != "" {
@@ -386,16 +389,6 @@ func (p *Project) check(old, ns *State, files map[string]bool) {
 			e.add("%s: partial is never used; delete it", pt.file)
 		}
 	}
-	for _, res := range p.resources {
-		if !usedRes[resKey(res)] && !linked[res.RelPermalink] {
-			if res.asset {
-				e.add("assets/%s: asset is never used; delete it", res.Name)
-			} else {
-				e.add("%s: bundle file is never used; reference it from the page or delete it", res.src)
-			}
-		}
-	}
-
 	css := newCSSInfo()
 	for _, a := range p.assets {
 		if strings.HasSuffix(a.Name, ".css") && a.data != nil {
@@ -423,11 +416,22 @@ func (p *Project) check(old, ns *State, files map[string]bool) {
 			p.report(at{out: loads[h].out}, findLink, loads[h].url, "%s loads from %s, which site.yml does not list under externalHosts; host the file in the site or declare the host", loads[h].url, h)
 		}
 	}
-	for u, file := range css.urls {
+	cssLinks := map[string][]string{}
+	for _, ref := range css.urls {
+		u, file := ref.url, ref.file
+		if strings.HasPrefix(u, "#") {
+			continue
+		}
+		f, _, _ := locParts(file)
+		src := strings.TrimPrefix(f, "static/")
+		if name, ok := strings.CutPrefix(f, "assets/"); ok {
+			src = ns.AssetOut[name]
+		}
 		target := u
-		if !strings.HasPrefix(u, "/") && !isExternal(u) {
-			f, _, _ := locParts(file)
-			target = path.Join("/", path.Dir(strings.TrimPrefix(strings.TrimPrefix(f, "assets/"), "static/")), u)
+		if strings.HasPrefix(u, p.BaseURL+"/") {
+			target = strings.TrimPrefix(u, p.BaseURL)
+		} else if !strings.HasPrefix(u, "/") && !isExternal(u) {
+			target = path.Join("/", path.Dir(src), u)
 		}
 		if isExternal(target) {
 			if hasPrefixFold(target, "https://") && !p.ownHost(hostOf(target)) {
@@ -444,7 +448,35 @@ func (p *Project) check(old, ns *State, files map[string]bool) {
 		if !files[strings.TrimPrefix(t, "/")] {
 			e.add("%s: url(%s) does not exist%s", file, u, p.nearestPath(t, files))
 		}
-		linked[t] = true
+		cssLinks["/"+src] = append(cssLinks["/"+src], t)
+	}
+	var followCSS func(string)
+	followCSS = func(src string) {
+		for _, target := range cssLinks[src] {
+			if !linked[target] {
+				linked[target] = true
+				followCSS(target)
+			}
+		}
+	}
+	for src := range cssLinks {
+		if linked[src] {
+			followCSS(src)
+		}
+	}
+	for _, res := range p.resources {
+		target := res.RelPermalink
+		if res.asset {
+			target = "/" + ns.AssetOut[res.Name]
+		}
+		if (target != "/" && linked[target]) || inlined[resKey(res)] {
+			continue
+		}
+		if res.asset {
+			e.add("assets/%s: asset is never used; delete it", res.Name)
+		} else {
+			e.add("%s: bundle file is never used; reference it from the page or delete it", res.src)
+		}
 	}
 	for _, pr := range css.probs {
 		e.add("%s", pr)
@@ -556,11 +588,11 @@ func dataCamel(attr string) string {
 
 func (p *Project) mustBeLinked(f string) bool {
 	switch path.Ext(f) {
-	case ".css", ".js", ".svg", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".woff", ".woff2", ".ttf", ".otf", ".mp4", ".webm", ".pdf":
+	case ".txt", ".xlsx", ".docx", ".csv", ".zip", ".css", ".js", ".svg", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".woff", ".woff2", ".ttf", ".otf", ".mp4", ".webm", ".pdf":
 	default:
 		return false
 	}
-	return f != "apple-touch-icon.png" && !strings.HasPrefix(f, ".well-known/")
+	return f != "indexnow.txt" && f != "robots.txt" && f != "ads.txt" && f != "apple-touch-icon.png" && !strings.HasPrefix(f, ".well-known/")
 }
 
 func (p *Project) reportUnread(m *yamlite.Map, reads, jsWords map[string]bool) {

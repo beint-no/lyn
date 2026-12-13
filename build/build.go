@@ -24,7 +24,7 @@ import (
 	"github.com/beint-no/lyn/yamlite"
 )
 
-const stateVersion = 13
+const stateVersion = 14
 
 type PageState struct {
 	Meta       uint64
@@ -47,6 +47,7 @@ type OutRecord struct {
 	I18n      []string
 	Reads     []string
 	Res       []string
+	Inline    []string
 	Year      bool
 	Scan      Scan
 }
@@ -819,6 +820,12 @@ func (p *Project) toRecord(o *output, rec *recorder, html []byte) *OutRecord {
 	}
 	for _, i := range rec.res {
 		r.Res = append(r.Res, resKey(p.resources[i]))
+	}
+	for _, i := range rec.inline {
+		res := p.resources[i]
+		if res.MediaType != "image/svg+xml" || bytes.Contains(html, bytes.TrimSpace(res.data)) {
+			r.Inline = append(r.Inline, resKey(res))
+		}
 	}
 	r.Metas = compactSorted(r.Metas)
 	r.Scan = scanHTML(html)

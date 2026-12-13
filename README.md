@@ -262,6 +262,15 @@ properties nothing reads, `var()` without fallback for an undefined property,
 front matter params, menus no template renders, unused layouts, partials, shortcodes, assets, bundle
 files and linked-file types in `static/`.
 
+Reference an asset in rendered output. Looking up a resource, iterating a
+bundle, reading dimensions or computing a URL that never reaches the page
+does not keep a file alive. An SVG can also be embedded with `.Content`.
+lyn checks rendered links, images, source sets, social metadata, image URLs in
+structured data and URLs in linked stylesheets. CSS paths resolve relative to
+the published stylesheet. Static downloads including text files, spreadsheets
+and archives must be linked. Conventional discovery files such as `indexnow.txt`
+and `ads.txt` are exempt. The same checks run when rebuilding after an edit.
+
 ## Error messages
 
 Every problem is one line `file:line: what is wrong; what to do`, sorted by

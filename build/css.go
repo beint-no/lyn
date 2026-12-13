@@ -9,19 +9,21 @@ import (
 	"strings"
 )
 
+type cssURL struct{ url, file string }
+
 type cssInfo struct {
 	classes map[string]string
 	varDefs map[string]string
 	varUses map[string]bool
 	varBare map[string]string
 	attrs   map[string]bool
-	urls    map[string]string
+	urls    []cssURL
 	ids     map[string]string
 	probs   []string
 }
 
 func newCSSInfo() *cssInfo {
-	return &cssInfo{classes: map[string]string{}, varDefs: map[string]string{}, varUses: map[string]bool{}, varBare: map[string]string{}, attrs: map[string]bool{}, urls: map[string]string{}, ids: map[string]string{}}
+	return &cssInfo{classes: map[string]string{}, varDefs: map[string]string{}, varUses: map[string]bool{}, varBare: map[string]string{}, attrs: map[string]bool{}, ids: map[string]string{}}
 }
 
 var cssCommentRE = regexp.MustCompile(`(?s)/\*.*?\*/`)
@@ -55,7 +57,7 @@ func (c *cssInfo) analyze(file string, src []byte) error {
 	for _, m := range cssURLRE.FindAllSubmatchIndex(clean, -1) {
 		u := strings.TrimSpace(string(clean[m[2]:m[3]]))
 		if !strings.HasPrefix(u, "data:") {
-			c.urls[u] = lineAt(m[0])
+			c.urls = append(c.urls, cssURL{u, lineAt(m[0])})
 		}
 	}
 	noStr := blankStrings(clean)
