@@ -412,6 +412,7 @@ func init() {
 	res("MediaType", func(_ *st, x *Resource) any { return x.MediaType })
 	res("Content", func(s *st, x *Resource) any {
 		b := s.r.resourceData(x)
+		s.r.rec.inline = append(s.r.rec.inline, x.idx)
 		if x.MediaType == "image/svg+xml" {
 			return HTML(b)
 		}
