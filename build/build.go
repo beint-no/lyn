@@ -24,7 +24,7 @@ import (
 	"github.com/beint-no/lyn/yamlite"
 )
 
-const stateVersion = 12
+const stateVersion = 13
 
 type PageState struct {
 	Meta       uint64
@@ -47,7 +47,6 @@ type OutRecord struct {
 	I18n      []string
 	Reads     []string
 	Res       []string
-	Cards     []string
 	Year      bool
 	Scan      Scan
 }
@@ -419,9 +418,6 @@ func (b *Builder) Build() (*Result, error) {
 			res.Reused++
 		}
 	}
-	for _, j := range p.planCards(records, old, ns, files) {
-		wr.ch <- j
-	}
 	wr.producers.Done()
 	res.Written = written
 	res.Pages = len(outs)
@@ -523,7 +519,6 @@ func (p *Project) prepare() {
 		p.resources = append(p.resources, res)
 	}
 	for _, pg := range p.pages {
-		pg.card = newCard(pg)
 		for _, r := range pg.Resources {
 			r.idx = int32(len(p.resources))
 			p.resources = append(p.resources, r)
@@ -825,7 +820,6 @@ func (p *Project) toRecord(o *output, rec *recorder, html []byte) *OutRecord {
 	for _, i := range rec.res {
 		r.Res = append(r.Res, resKey(p.resources[i]))
 	}
-	r.Cards = keys(rec.cards)
 	r.Metas = compactSorted(r.Metas)
 	r.Scan = scanHTML(html)
 	return r

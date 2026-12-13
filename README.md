@@ -128,7 +128,7 @@ Page fields: `Title SeoTitle Description Summary Content TableOfContents
 WordCount ReadingTime RawContent RelPermalink Permalink Kind IsHome IsSection IsPage
 Parent Ancestors Pages RegularPages RegularPagesRecursive Sections Resources
 Params Language Translations AllTranslations IsTranslated Date Lastmod Weight
-Layout Section CurrentSection Path Name File Site NoIndex Card`, methods `GetPage Param
+Layout Section CurrentSection Path Name File Site NoIndex`, methods `GetPage Param
 HasFragment IsAncestor IsDescendant`.
 
 Site: `Title BaseURL Params Menus Home Pages RegularPages Sections Language
@@ -147,11 +147,6 @@ lower upper trim trimSpace trimPrefix trimSuffix hasPrefix hasSuffix contains
 replace replaceRE findRE findRESubmatch htmlUnescape split join truncate plainify markdownify slug
 urlquery`, numbers `int float string add sub mul div mod round floor ceil`,
 output `safeHTML attr json`.
-
-`.Card` is the page's generated 1200×630 SVG card (title and description,
-wrapped with Inter's metrics, long text ellipsized), served at `<page URL>card.svg`
-and written only when a template renders it, so nothing generated lives in the
-repository. It is a resource like any other (`RelPermalink`, `Width`, `Height`).
 
 `T` takes literal keys, checked at compile time. `.Summary` is inline Markdown.
 `truncate` cuts at a word boundary and appends " …"; `WordCount` counts the
@@ -312,7 +307,7 @@ takes precedence over positive patterns.
 
 ## Generated images
 
-Icons, the share image and cards are rendered by lyn itself. Rendered images are
+Icons and the share image are rendered by lyn itself. Rendered images are
 also kept in the user cache directory (`lyn/` under the OS cache folder), keyed by
 their exact inputs and the lyn binary, so a clean build of an unchanged site does
 not render them again.

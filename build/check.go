@@ -1003,9 +1003,6 @@ func (x *siblingIndex) has(p string) bool {
 	case "/sitemap.xml", "/robots.txt", "/og-image.png", "/apple-touch-icon.png", "/favicon.ico":
 		return true
 	}
-	if dir, ok := strings.CutSuffix(p, "card.svg"); ok && x.page(dir) {
-		return true
-	}
 	if x.file(filepath.Join(x.root, "static"), p[1:]) {
 		return true
 	}
