@@ -56,6 +56,7 @@ const maxHTMLBytes = 500 << 10
 
 var socialMetas = []string{"og:title", "og:description", "og:image", "og:url", "og:type", "twitter:card"}
 
+var connectionRels = setOf("dns-prefetch preconnect")
 var linkOnlyRels = setOf("alternate author canonical help license me next prev privacy-policy search terms-of-service")
 
 var unlabeledInputs = setOf("hidden submit button reset image")
@@ -287,7 +288,9 @@ func scanHTML(b []byte) Scan {
 				style = a.val
 			case "href", "src", "action", "poster":
 				if a.val != "" {
-					s.Links = append(s.Links, a.val)
+					if name != "link" || a.name != "href" {
+						s.Links = append(s.Links, a.val)
+					}
 				} else {
 					errf(at, []string{a.name + `=""`, "]()"}, "empty %s on <%s>; set a target or remove the attribute", a.name, name)
 				}
@@ -389,8 +392,13 @@ func scanHTML(b []byte) Scan {
 		if hasPopover && id != "" {
 			popovers[id] = true
 		}
-		if name == "link" && href != "" && !relIn(rel, linkOnlyRels) {
-			loads = append(loads, href)
+		if name == "link" && href != "" {
+			if !relIn(rel, linkOnlyRels) {
+				loads = append(loads, href)
+			}
+			if !relIn(rel, connectionRels) || externalLinkProblem(href) != "" {
+				s.Links = append(s.Links, href)
+			}
 		}
 		for _, l := range loads {
 			if hasPrefixFold(l, "https://") {

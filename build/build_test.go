@@ -266,6 +266,18 @@ func TestMarkdownDetails(t *testing.T) {
 	}
 }
 
+func TestConnectionHints(t *testing.T) {
+	const origin = "https://cdn.example.com"
+	scan := scanHTML([]byte(`<link href="https://cdn.example.com" rel="preconnect">
+<link rel="DNS-prefetch" href="https://cdn.example.com">
+<a href="https://cdn.example.com">Visit</a>
+<link rel="preload" as="image" href="/image.svg">
+<link rel="preconnect stylesheet" href="/site.css">`))
+	if !slices.Equal(scan.Loads, []string{origin}) || !slices.Equal(scan.Links, []string{origin, "/image.svg", "/site.css"}) || !scan.isAnchor(0) {
+		t.Fatalf("loads %v, links %v, anchors %v", scan.Loads, scan.Links, scan.AnchorBits)
+	}
+}
+
 func TestFailures(t *testing.T) {
 	cases := []struct {
 		name string
@@ -582,6 +594,13 @@ func TestFailures(t *testing.T) {
 		{"label for another field", func(t *testing.T, d string) {
 			edit(t, d, "layouts/about.html", `<label>E-post <input class="input" name="email" type="email"></label>`, `<label for="kontakt">E-post</label><select class="input" id="felt" name="x"><option>1</option></select>`)
 		}, "<select> has no label"},
+		{"preconnect does not request an image", func(t *testing.T, d string) {
+			write(t, d, "static/stray.svg", fixtureSVG)
+			edit(t, d, "layouts/about.html", "<h1>", `<link rel="preconnect" href="/stray.svg"><h1>`)
+		}, "static/stray.svg: file is never referenced"},
+		{"undeclared hint host", func(t *testing.T, d string) {
+			edit(t, d, "layouts/about.html", "<h1>", `<link rel="preconnect" href="https://cdn.example.com"><h1>`)
+		}, "loads from cdn.example.com"},
 		{"undeclared external host", func(t *testing.T, d string) {
 			edit(t, d, "layouts/about.html", "<h1>", `<iframe src="https://www.youtube-nocookie.com/embed/x" title="Film"></iframe><h1>`)
 		}, "loads from www.youtube-nocookie.com, which site.yml does not list under externalHosts"},
