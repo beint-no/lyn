@@ -14,38 +14,7 @@ import (
 	"time"
 )
 
-func anyID(records map[string]*OutRecord, outKeys []string, id string) bool {
-	for _, out := range outKeys {
-		if slices.Contains(records[out].Scan.IDs, id) {
-			return true
-		}
-	}
-	return false
-}
-
-func allIDs(records map[string]*OutRecord) []string {
-	set := map[string]bool{}
-	for _, r := range records {
-		for _, id := range r.Scan.IDs {
-			set[id] = true
-		}
-	}
-	return keysOf(set)
-}
-
 func (p *Project) checkIDRefs(records map[string]*OutRecord, outKeys []string, css *cssInfo, jsWords map[string]bool, static map[string][]byte) {
-	var ids []string
-	hint := func(id string) string {
-		if ids == nil {
-			ids = allIDs(records)
-		}
-		return suggest(id, ids)
-	}
-	for _, id := range sortedKeys(css.ids) {
-		if !anyID(records, outKeys, id) && !jsWords[id] {
-			p.errs.add("%s: CSS selector #%s matches no element on any page; delete the rule%s", css.ids[id], id, hint(id))
-		}
-	}
 	refs := map[string]string{}
 	for _, out := range outKeys {
 		for _, id := range records[out].Scan.ScriptIDs {
@@ -61,8 +30,29 @@ func (p *Project) checkIDRefs(records map[string]*OutRecord, outKeys []string, c
 			}
 		}
 	}
+	if len(css.ids) == 0 && len(refs) == 0 {
+		return
+	}
+	present := map[string]struct{}{}
+	for _, r := range records {
+		for _, id := range r.Scan.IDs {
+			present[id] = struct{}{}
+		}
+	}
+	var ids []string
+	hint := func(id string) string {
+		if ids == nil {
+			ids = keysOf(present)
+		}
+		return suggest(id, ids)
+	}
+	for _, id := range sortedKeys(css.ids) {
+		if _, ok := present[id]; !ok && !jsWords[id] {
+			p.errs.add("%s: CSS selector #%s matches no element on any page; delete the rule%s", css.ids[id], id, hint(id))
+		}
+	}
 	for _, id := range sortedKeys(refs) {
-		if anyID(records, outKeys, id) || scriptCreatesID(static, id) {
+		if _, ok := present[id]; ok || scriptCreatesID(static, id) {
 			continue
 		}
 		where := refs[id]
@@ -281,11 +271,11 @@ func externalLinkProblem(link string) string {
 }
 
 func validHost(h string) bool {
-	if len(h) == 0 || len(h) > 253 || !strings.Contains(h, ".") || strings.HasSuffix(h, ".") {
+	if len(h) == 0 || len(h) > 253 || strings.IndexByte(h, '.') < 0 || h[len(h)-1] == '.' {
 		return false
 	}
-	labels := strings.Split(h, ".")
-	for _, l := range labels {
+	var tld string
+	for l := range strings.SplitSeq(h, ".") {
 		if l == "" || len(l) > 63 || l[0] == '-' || l[len(l)-1] == '-' {
 			return false
 		}
@@ -295,8 +285,8 @@ func validHost(h string) bool {
 				return false
 			}
 		}
+		tld = l
 	}
-	tld := labels[len(labels)-1]
 	for i := range len(tld) {
 		if tld[i] >= '0' && tld[i] <= '9' {
 			return false

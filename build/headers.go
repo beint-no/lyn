@@ -12,9 +12,20 @@ import (
 var headerNameRE = regexp.MustCompile(`^!?\s*[A-Za-z0-9-]+$`)
 var placeholderRE = regexp.MustCompile(`:[A-Za-z]\w*`)
 
+func (p *Project) readHeaders() ([]byte, bool) {
+	if !p.headersLoaded {
+		p.headersLoaded = true
+		if b, err := os.ReadFile(filepath.Join(p.Root, "static", "_headers")); err == nil {
+			p.headersRaw = b
+			p.headersOK = true
+		}
+	}
+	return p.headersRaw, p.headersOK
+}
+
 func (p *Project) checkHeaders(files map[string]bool) {
-	b, err := os.ReadFile(filepath.Join(p.Root, "static", "_headers"))
-	if err != nil {
+	b, ok := p.readHeaders()
+	if !ok {
 		p.errs.add("static/_headers: missing; create it with the rule /* and the header X-Content-Type-Options: nosniff")
 		return
 	}
@@ -145,10 +156,12 @@ const assetDir = "_assets/"
 const assetHeaders = "/_assets/*\n  Cache-Control: public, max-age=31536000, immutable\n"
 
 func (p *Project) headers() []byte {
-	b, _ := os.ReadFile(filepath.Join(p.Root, "static", "_headers"))
+	b, _ := p.readHeaders()
 	b = bytes.TrimRight(b, "\n")
-	if len(b) > 0 {
-		b = append(b, "\n\n"...)
+	out := make([]byte, 0, len(b)+2+len(assetHeaders))
+	out = append(out, b...)
+	if len(out) > 0 {
+		out = append(out, "\n\n"...)
 	}
-	return append(b, assetHeaders...)
+	return append(out, assetHeaders...)
 }

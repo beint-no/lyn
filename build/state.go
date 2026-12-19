@@ -7,7 +7,7 @@ import (
 	"slices"
 )
 
-const stateMagic = "lyn-state-v15\n"
+const stateMagic = "lyn-state-v16\n"
 
 type stateWriter struct {
 	buf  []byte
@@ -122,7 +122,6 @@ func encodeStateSegment(s, prev *State) []byte {
 			w.str(e.Msg)
 			w.list(e.Words)
 		}
-		w.int(sc.Imgs)
 		w.int(sc.H1)
 		w.int(sc.H1Off)
 		w.list(sc.Canon)
@@ -385,7 +384,6 @@ func decodeStateSegment(prev *State, b []byte) (*State, error) {
 				sc.Errs[i].Words = r.list()
 			}
 		}
-		sc.Imgs = r.int()
 		sc.H1 = r.int()
 		sc.H1Off = r.int()
 		sc.Canon = r.list()

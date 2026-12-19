@@ -23,49 +23,54 @@ import (
 )
 
 type Project struct {
-	Root         string
-	Out          string
-	BaseURL      string
-	Title        string
-	Languages    []*Language
-	Sites        []*Site
-	pages        Pages
-	params       *yamlite.Map
-	data         *yamlite.Map
-	i18n         map[string]map[string]string
-	i18nKeys     []string
-	i18nIDs      map[string]int
-	i18nLines    map[string]string
-	maps         []*yamlite.Map
-	assets       map[string]*Resource
-	resources    []*Resource
-	static       []string
-	endpoints    []string
-	thirdParty   []string
-	tpl          *templates
-	errs         *errorList
-	renderErrs   atomic.Int32
-	configHash   uint64
-	mapRoots     []*yamlite.Map
-	staticStamps []string
-	outExisted   bool
-	dataFiles    []string
-	pageParams   map[string]string
-	toolParams   map[string]string
-	cache        *ContentCache
-	hints        map[string]bool
-	staticOnce   sync.Once
-	staticIdx    map[string]struct{}
-	outputs      map[string]*output
-	fmOnce       sync.Once
-	fmSrc        map[*byte]srcMark
-	pathOnce     sync.Once
-	pathList     []string
-	pathHints    sync.Map
-	staticSizes  sync.Map
-	svgMu        sync.Mutex
-	svgRes       map[string]string
-	readKeys     []readKeys
+	Root           string
+	Out            string
+	BaseURL        string
+	Title          string
+	Languages      []*Language
+	Sites          []*Site
+	pages          Pages
+	params         *yamlite.Map
+	data           *yamlite.Map
+	i18n           map[string]map[string]string
+	i18nKeys       []string
+	i18nIDs        map[string]int
+	i18nLines      map[string]string
+	maps           []*yamlite.Map
+	assets         map[string]*Resource
+	resources      []*Resource
+	static         []string
+	endpoints      []string
+	thirdParty     []string
+	tpl            *templates
+	errs           *errorList
+	renderErrs     atomic.Int32
+	configHash     uint64
+	mapRoots       []*yamlite.Map
+	staticStamps   []string
+	outExisted     bool
+	dataFiles      []string
+	pageParams     map[string]string
+	toolParams     map[string]string
+	cache          *ContentCache
+	hints          map[string]bool
+	staticOnce     sync.Once
+	staticIdx      map[string]struct{}
+	outputs        map[string]*output
+	fmOnce         sync.Once
+	fmSrc          map[*byte]srcMark
+	pathOnce       sync.Once
+	pathList       []string
+	pathHints      sync.Map
+	staticSizes    sync.Map
+	svgMu          sync.Mutex
+	svgRes         map[string]string
+	readKeys       []readKeys
+	headersLoaded  bool
+	headersOK      bool
+	headersRaw     []byte
+	workerJSLoaded bool
+	workerJS       []workerScript
 }
 
 type readKeys struct {
@@ -419,6 +424,35 @@ func formatVerbs(s string) []string {
 	return out
 }
 
+type parsedPage struct {
+	configHash    uint64
+	locale        string
+	prefix        string
+	key           string
+	kind          string
+	path          string
+	relPermalink  string
+	title         string
+	seoTitle      string
+	description   string
+	summary       string
+	layout        string
+	date          time.Time
+	lastmod       time.Time
+	weight        int
+	noIndex       bool
+	params        *yamlite.Map
+	toolParams    *yamlite.Map
+	translationOf string
+	ownLastmod    bool
+	ownDate       bool
+	body          []byte
+	bodyLine      int
+	metaHash      uint64
+	bodyHash      uint64
+	titleKey      []byte
+}
+
 type rawPage struct {
 	lang   *Language
 	dir    string
@@ -426,6 +460,8 @@ type rawPage struct {
 	branch bool
 	src    []byte
 	res    []resFile
+	parsed *parsedPage
+	orig   *rawPage
 }
 
 type resFile struct {
@@ -441,9 +477,11 @@ type langScan struct {
 }
 
 type ContentCache struct {
-	scans    map[string]*langScan
-	prevScan *scanCache
-	scan     *scanState
+	scans     map[string]*langScan
+	prevScan  *scanCache
+	scan      *scanState
+	workerKey string
+	workerOut []byte
 }
 
 func (p *Project) scanLang(l *Language, base string, ss *scanState) (*langScan, error) {
@@ -529,6 +567,7 @@ func (p *Project) applyHints(old *langScan, l *Language, base string) *langScan 
 			}
 			n := *rp
 			n.src = src
+			n.parsed = nil
 			sc.bundles[dir] = &n
 			continue
 		}
@@ -581,6 +620,7 @@ func (p *Project) loadContent() error {
 		for k, v := range sc.bundles {
 			n := *v
 			n.lang = l
+			n.orig = v
 			bundles[k] = &n
 		}
 		files, stamps := sc.files, sc.stamps
@@ -780,7 +820,68 @@ func sortPages(ps Pages) {
 
 var pageKeys = []string{"title", "seoTitle", "description", "summary", "layout", "date", "lastmod", "weight", "noindex", "translationOf"}
 
+var emptyMap = yamlite.NewMap()
+
+func cloneParams(m *yamlite.Map) *yamlite.Map {
+	if m == nil {
+		return yamlite.NewMap()
+	}
+	return m.Clone()
+}
+
 func (p *Project) parsePage(r *rawPage) (*Page, error) {
+	pp := r.parsed
+	if pp == nil || pp.configHash != p.configHash || pp.locale != r.lang.Locale || pp.prefix != r.lang.Prefix {
+		var err error
+		pp, err = p.parseRawPage(r)
+		if err != nil {
+			return nil, err
+		}
+		if r.orig != nil {
+			r.orig.parsed = pp
+		}
+	}
+	pg := &Page{
+		key:           pp.key,
+		Kind:          pp.kind,
+		Lang:          r.lang,
+		Path:          pp.path,
+		Dir:           r.dir,
+		File:          r.file,
+		RelPermalink:  pp.relPermalink,
+		Title:         pp.title,
+		SeoTitle:      pp.seoTitle,
+		Description:   pp.description,
+		Summary:       pp.summary,
+		Layout:        pp.layout,
+		Date:          pp.date,
+		Lastmod:       pp.lastmod,
+		Weight:        pp.weight,
+		NoIndex:       pp.noIndex,
+		Params:        cloneParams(pp.params),
+		toolParams:    pp.toolParams,
+		translationOf: pp.translationOf,
+		ownLastmod:    pp.ownLastmod,
+		ownDate:       pp.ownDate,
+		body:          pp.body,
+		bodyLine:      pp.bodyLine,
+		metaHash:      pp.metaHash,
+		bodyHash:      pp.bodyHash,
+		titleKey:      pp.titleKey,
+	}
+	if len(r.res) > 0 {
+		slices.SortFunc(r.res, func(a, b resFile) int { return strings.Compare(a.name, b.name) })
+		pg.Resources = make([]*Resource, len(r.res))
+		dirPrefix := path.Dir(r.file) + "/"
+		for i, rf := range r.res {
+			name := rf.name
+			pg.Resources[i] = &Resource{Name: name, page: pg, src: dirPrefix + name, RelPermalink: pg.RelPermalink + name, MediaType: mediaType(name), stamp: rf.stamp}
+		}
+	}
+	return pg, nil
+}
+
+func (p *Project) parseRawPage(r *rawPage) (*parsedPage, error) {
 	src := r.src
 	fmRaw, body, ok := yamlite.SplitFrontMatter(src)
 	if !ok {
@@ -790,8 +891,7 @@ func (p *Project) parsePage(r *rawPage) (*Page, error) {
 	if err != nil {
 		return nil, err
 	}
-	params := yamlite.NewMap()
-	tool := yamlite.NewMap()
+	var params, tool *yamlite.Map
 	for i, k := range m.Keys {
 		if slices.Contains(pageKeys, k) {
 			continue
@@ -823,41 +923,58 @@ func (p *Project) parsePage(r *rawPage) (*Page, error) {
 			return nil, fmt.Errorf("%s:%d: %s must be a %s (declared in site.yml)", r.file, m.Lines[i], k, typ)
 		}
 		if isTool {
+			if tool == nil {
+				tool = yamlite.NewMap()
+			}
 			tool.Set(k, v, m.Lines[i])
 		} else {
+			if params == nil {
+				params = yamlite.NewMap()
+			}
 			params.Set(k, v, m.Lines[i])
 		}
 	}
-	pg := &Page{Lang: r.lang, File: r.file, Dir: r.dir, body: body, bodyLine: bytes.Count(src[:len(src)-len(body)], []byte("\n")) + 1}
-	pg.metaHash = sum64(fmRaw) ^ sumString64(r.file)
-	pg.bodyHash = sum64(body)
+	if tool == nil {
+		tool = emptyMap
+	}
+	pp := &parsedPage{
+		configHash: p.configHash,
+		locale:     r.lang.Locale,
+		prefix:     r.lang.Prefix,
+		body:       body,
+		bodyLine:   bytes.Count(src[:len(src)-len(body)], []byte("\n")) + 1,
+		metaHash:   sum64(fmRaw) ^ sumString64(r.file),
+		bodyHash:   sum64(body),
+		params:     params,
+		toolParams: tool,
+	}
 	switch {
 	case r.dir == "":
-		pg.Kind, pg.Path = "home", "/"
+		pp.kind, pp.path = "home", "/"
 	case r.branch:
-		pg.Kind, pg.Path = "section", "/"+r.dir+"/"
+		pp.kind, pp.path = "section", "/"+r.dir+"/"
 	default:
-		pg.Kind, pg.Path = "page", "/"+r.dir+"/"
+		pp.kind, pp.path = "page", "/"+r.dir+"/"
 	}
-	pg.RelPermalink = r.lang.Prefix + pg.Path
-	pg.key = r.lang.Code + ":" + pg.Path
-	if pg.Title, err = str(m, "title", r.file, true); err != nil {
+	pp.relPermalink = r.lang.Prefix + pp.path
+	pp.key = r.lang.Code + ":" + pp.path
+	if pp.title, err = str(m, "title", r.file, true); err != nil {
 		return nil, err
 	}
-	pg.titleKey = collationKey(r.lang.Locale, pg.Title)
-	if pg.SeoTitle, err = str(m, "seoTitle", r.file, false); err != nil {
+	pp.titleKey = collationKey(r.lang.Locale, pp.title)
+	if pp.seoTitle, err = str(m, "seoTitle", r.file, false); err != nil {
 		return nil, err
 	}
-	if pg.Description, err = str(m, "description", r.file, true); err != nil {
+	if pp.description, err = str(m, "description", r.file, true); err != nil {
 		return nil, err
 	}
-	if pg.Summary, err = str(m, "summary", r.file, false); err != nil {
+	if pp.summary, err = str(m, "summary", r.file, false); err != nil {
 		return nil, err
 	}
-	if pg.Layout, err = str(m, "layout", r.file, false); err != nil {
+	if pp.layout, err = str(m, "layout", r.file, false); err != nil {
 		return nil, err
 	}
-	if pg.translationOf, err = str(m, "translationOf", r.file, false); err != nil {
+	if pp.translationOf, err = str(m, "translationOf", r.file, false); err != nil {
 		return nil, err
 	}
 	for _, k := range []string{"date", "lastmod"} {
@@ -873,48 +990,37 @@ func (p *Project) parsePage(r *rawPage) (*Page, error) {
 			return nil, fmt.Errorf("%s: %s %q must be YYYY-MM-DD or RFC 3339", r.file, k, s)
 		}
 		if k == "date" {
-			pg.Date = t
+			pp.date = t
 		} else {
-			pg.Lastmod = t
+			pp.lastmod = t
 		}
 	}
-	pg.ownLastmod = !pg.Lastmod.IsZero()
-	if pg.SeoTitle != "" && pg.SeoTitle == pg.Title {
+	pp.ownLastmod = !pp.lastmod.IsZero()
+	if pp.seoTitle != "" && pp.seoTitle == pp.title {
 		return nil, fmt.Errorf("%s:%d: seoTitle repeats title; remove seoTitle (the title is used when it is missing)", r.file, keyLine(m, "seoTitle"))
 	}
-	if pg.Kind == "page" && pg.ownLastmod && pg.Lastmod.Equal(pg.Date) {
+	if pp.kind == "page" && pp.ownLastmod && pp.lastmod.Equal(pp.date) {
 		return nil, fmt.Errorf("%s:%d: lastmod equals date; remove lastmod (it defaults to date)", r.file, keyLine(m, "lastmod"))
 	}
-	pg.ownDate = !pg.Date.IsZero()
-	if pg.Lastmod.IsZero() {
-		pg.Lastmod = pg.Date
+	pp.ownDate = !pp.date.IsZero()
+	if pp.lastmod.IsZero() {
+		pp.lastmod = pp.date
 	}
 	if v, ok := m.Peek("weight"); ok {
 		w, ok := v.(int)
 		if !ok || w <= 0 {
 			return nil, fmt.Errorf("%s: weight must be a positive integer", r.file)
 		}
-		pg.Weight = w
+		pp.weight = w
 	}
 	if v, ok := m.Peek("noindex"); ok {
 		b, ok := v.(bool)
 		if !ok || !b {
 			return nil, fmt.Errorf("%s: noindex must be true when present", r.file)
 		}
-		pg.NoIndex = true
+		pp.noIndex = true
 	}
-	pg.Params = params
-	pg.toolParams = tool
-	if len(r.res) > 0 {
-		slices.SortFunc(r.res, func(a, b resFile) int { return strings.Compare(a.name, b.name) })
-		pg.Resources = make([]*Resource, len(r.res))
-		dirPrefix := path.Dir(r.file) + "/"
-		for i, rf := range r.res {
-			name := rf.name
-			pg.Resources[i] = &Resource{Name: name, page: pg, src: dirPrefix + name, RelPermalink: pg.RelPermalink + name, MediaType: mediaType(name), stamp: rf.stamp}
-		}
-	}
-	return pg, nil
+	return pp, nil
 }
 
 func mediaType(name string) string {

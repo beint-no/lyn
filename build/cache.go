@@ -24,8 +24,7 @@ func renderCached(kind string, input []byte, gen func() []byte) []byte {
 	if dir == "" {
 		return gen()
 	}
-	h := sum128(input)
-	file := filepath.Join(dir, kind+"-"+strconv.FormatUint(sum64(h[:]), 36))
+	file := filepath.Join(dir, kind+"-"+strconv.FormatUint(sum64(input), 36))
 	if b, err := os.ReadFile(file); err == nil && len(b) > 0 {
 		return b
 	}

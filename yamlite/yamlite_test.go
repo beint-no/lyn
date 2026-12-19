@@ -167,6 +167,46 @@ func TestReadTracking(t *testing.T) {
 	}
 }
 
+func TestMapClone(t *testing.T) {
+	src := "a: 1\nnested:\n  x: 2\nitems:\n  - name: first\n  - name: second\n"
+	orig, err := Parse("t", []byte(src), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c1 := orig.Clone()
+	c2 := orig.Clone()
+	Walk(c1, func(m *Map) {
+		m.ID = 1
+		m.Path = "c1"
+		m.Track()
+	})
+	Walk(c2, func(m *Map) {
+		m.ID = 2
+		m.Path = "c2"
+		m.Track()
+	})
+	c1.Get("a")
+	n1, _ := c1.Get("nested")
+	n1.(*Map).Get("x")
+	items1, _ := c1.Get("items")
+	items1.([]any)[0].(*Map).Get("name")
+
+	if c2.WasRead(0) {
+		t.Fatal("c2 top-level read leaked from c1")
+	}
+	n2, _ := c2.Peek("nested")
+	if n2.(*Map).WasRead(0) || n2.(*Map).ID != 2 || n2.(*Map).Path != "c2" {
+		t.Fatal("c2 nested map leaked from c1")
+	}
+	items2, _ := c2.Peek("items")
+	if items2.([]any)[0].(*Map).WasRead(0) || items2.([]any)[0].(*Map).ID != 2 {
+		t.Fatal("c2 list item map leaked from c1")
+	}
+	if orig.ID != -1 || orig.WasRead(0) {
+		t.Fatal("orig mutated by clone tracking")
+	}
+}
+
 func BenchmarkParse(b *testing.B) {
 	src := []byte(strings.Repeat("title: Klar for prøven i klasse B\ndescription: En lang beskrivelse av siden som brukes i meta description\nweight: 3\n", 1) + "params:\n  items:\n    - a\n    - b\n")
 	b.SetBytes(int64(len(src)))

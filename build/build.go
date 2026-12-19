@@ -23,7 +23,7 @@ import (
 	"github.com/beint-no/lyn/yamlite"
 )
 
-const stateVersion = 14
+const stateVersion = 15
 
 type PageState struct {
 	Meta       uint64
