@@ -53,7 +53,6 @@ type Page struct {
 	Children      Pages
 	Translations  Pages
 	Resources     []*Resource
-	section       int32
 	site          *Site
 	body          []byte
 	bodyLine      int
@@ -89,11 +88,9 @@ type Resource struct {
 	Integrity    string
 	MediaType    string
 	src          string
-	out          string
 	data         []byte
 	page         *Page
 	asset        bool
-	hash         uint64
 	mu           sync.Mutex
 	outName      string
 	processed    bool
@@ -125,7 +122,6 @@ type Site struct {
 	Pages    Pages
 	project  *Project
 	byPath   map[string]*Page
-	sections Pages
 	i18n     map[string]string
 	notFound *Page
 	regOnce  sync.Once

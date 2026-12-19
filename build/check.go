@@ -75,9 +75,7 @@ func (p *Project) check(old, ns *State, files map[string]bool) {
 	linked := map[string]bool{}
 	titles := map[string]string{}
 	descs := map[string]string{}
-	usedBodies := usedKeys(records, func(r *OutRecord) []string { return r.Bodies })
-	usedI18n := usedKeys(records, func(r *OutRecord) []string { return r.I18n })
-	reads := usedKeys(records, func(r *OutRecord) []string { return r.Reads })
+	usedBodies, usedI18n, reads := collectUsedKeys(records)
 	inlined := map[string]bool{}
 	classes := map[string]string{}
 	dataAttrs := map[string]string{}
@@ -86,12 +84,34 @@ func (p *Project) check(old, ns *State, files map[string]bool) {
 	varBare := map[string]string{}
 	usedLayouts := map[string]bool{}
 
-	pageByKey := map[string]*Page{}
+	pageByKey := make(map[string]*Page, len(p.pages)+len(p.Sites))
 	for _, pg := range p.pages {
 		pageByKey[pageKey(pg)] = pg
 	}
 	for _, s := range p.Sites {
 		pageByKey[pageKey(s.notFound)] = s.notFound
+	}
+	urlFiles := make(map[string]bool, len(files)*2)
+	for f := range files {
+		urlFiles["/"+f] = true
+		if f == "index.html" {
+			urlFiles["/"] = true
+		} else if dir, ok := strings.CutSuffix(f, "/index.html"); ok {
+			urlFiles["/"+dir+"/"] = true
+		}
+	}
+	urlRecords := make(map[string]*OutRecord, len(records)*2)
+	outURLs := make(map[string]string, len(records))
+	for out, r := range records {
+		u := ""
+		if pg := pageByKey[r.Page]; pg != nil {
+			u = pg.RelPermalink
+		} else {
+			u = "/" + strings.TrimSuffix(out, "index.html")
+		}
+		outURLs[out] = u
+		urlRecords[u] = r
+		urlRecords["/"+out] = r
 	}
 
 	var lastClasses, lastData []string
@@ -104,7 +124,7 @@ func (p *Project) check(old, ns *State, files map[string]bool) {
 		for _, key := range r.Inline {
 			inlined[key] = true
 		}
-		url := "/" + strings.TrimSuffix(out, "index.html")
+		url := outURLs[out]
 		where := url
 		if pg != nil && pg.File != "" {
 			where = pg.File
@@ -238,6 +258,7 @@ func (p *Project) check(old, ns *State, files map[string]bool) {
 		wg.Go(func() {
 			for j := range jobs {
 				var ids map[string]bool
+				var nav []string
 				for i, l := range j.r.Scan.Links {
 					if msg := externalLinkProblem(l); msg != "" {
 						p.report(j.where, findLink, l, "%s", msg)
@@ -251,27 +272,32 @@ func (p *Project) check(old, ns *State, files map[string]bool) {
 						continue
 					}
 					if target == "" {
-						if ids == nil {
-							ids = make(map[string]bool, len(j.r.Scan.IDs))
-							for _, id := range j.r.Scan.IDs {
-								ids[id] = true
+						if frag != "" {
+							if ids == nil {
+								ids = make(map[string]bool, len(j.r.Scan.IDs))
+								for _, id := range j.r.Scan.IDs {
+									ids[id] = true
+								}
 							}
-						}
-						if frag != "" && !ids[frag] {
-							p.report(j.where, findLink, l, "link to #%s, but this page has no element with that id%s", frag, suggest(frag, j.r.Scan.IDs))
+							if !ids[frag] {
+								p.report(j.where, findLink, l, "link to #%s, but this page has no element with that id%s", frag, suggest(frag, j.r.Scan.IDs))
+							}
 						}
 						continue
 					}
-					p.checkTarget(j.where, l, target, frag, files, records, redirects, local)
+					p.checkTarget(j.where, l, target, frag, files, urlFiles, urlRecords, redirects, local)
 					if !j.r.Scan.NoIndex && j.r.Scan.isAnchor(i) && target != j.url {
-						navigation[j.url] = append(navigation[j.url], target)
+						nav = append(nav, target)
 					}
+				}
+				if len(nav) > 0 {
+					navigation[j.url] = nav
 				}
 			}
 		})
 	}
 	for _, out := range outKeys {
-		jobs <- linkJob{records[out], "/" + strings.TrimSuffix(out, "index.html"), at{out: out}}
+		jobs <- linkJob{records[out], outURLs[out], at{out: out}}
 	}
 	close(jobs)
 	wg.Wait()
@@ -314,7 +340,7 @@ func (p *Project) check(old, ns *State, files map[string]bool) {
 		w := at{file: fmt.Sprintf("static/_redirects:%d", line)}
 		target, frag, ok := p.internalTarget("/", to, w)
 		if ok && target != "" {
-			p.checkTarget(w, to, target, frag, files, records, nil, linked)
+			p.checkTarget(w, to, target, frag, files, urlFiles, urlRecords, nil, linked)
 		}
 	}
 
@@ -487,7 +513,7 @@ func (p *Project) check(old, ns *State, files map[string]bool) {
 		}
 	}
 	p.checkIDRefs(records, outKeys, css, jsWords, scripts)
-	p.checkImageSizes(records, outKeys, old, ns)
+	p.checkImageSizes(records, outKeys, outURLs, old, ns)
 	for c, file := range css.classes {
 		if _, ok := classes[c]; !ok && !jsWords[c] {
 			e.add("%s: CSS class .%s is never used; delete the rule%s", file, c, suggest(c, keysOf(classes)))
@@ -531,33 +557,55 @@ func (p *Project) ownHost(h string) bool {
 	return h == strings.TrimPrefix(p.BaseURL, "https://")
 }
 
-func usedKeys(records map[string]*OutRecord, list func(*OutRecord) []string) map[string]bool {
-	all := slices.Collect(maps.Values(records))
-	parts := make([]map[string]bool, runtime.GOMAXPROCS(0))
+func collectUsedKeys(records map[string]*OutRecord) (bodies, i18n, reads map[string]bool) {
+	all := make([]*OutRecord, 0, len(records))
+	for _, r := range records {
+		all = append(all, r)
+	}
+	n := runtime.GOMAXPROCS(0)
+	type part struct {
+		bodies map[string]bool
+		i18n   map[string]bool
+		reads  map[string]bool
+	}
+	parts := make([]part, n)
 	var wg sync.WaitGroup
 	for w := range parts {
 		wg.Go(func() {
-			set := map[string]bool{}
-			var last []string
-			for i := w; i < len(all); i += len(parts) {
-				l := list(all[i])
-				if slices.Equal(l, last) {
-					continue
+			bSet, iSet, rSet := map[string]bool{}, map[string]bool{}, map[string]bool{}
+			var lastB, lastI, lastR []string
+			for i := w; i < len(all); i += n {
+				rec := all[i]
+				if !slices.Equal(rec.Bodies, lastB) {
+					lastB = rec.Bodies
+					for _, k := range rec.Bodies {
+						bSet[k] = true
+					}
 				}
-				last = l
-				for _, k := range l {
-					set[k] = true
+				if !slices.Equal(rec.I18n, lastI) {
+					lastI = rec.I18n
+					for _, k := range rec.I18n {
+						iSet[k] = true
+					}
+				}
+				if !slices.Equal(rec.Reads, lastR) {
+					lastR = rec.Reads
+					for _, k := range rec.Reads {
+						rSet[k] = true
+					}
 				}
 			}
-			parts[w] = set
+			parts[w] = part{bSet, iSet, rSet}
 		})
 	}
 	wg.Wait()
-	out := parts[0]
-	for _, set := range parts[1:] {
-		maps.Copy(out, set)
+	bodies, i18n, reads = parts[0].bodies, parts[0].i18n, parts[0].reads
+	for _, pt := range parts[1:] {
+		maps.Copy(bodies, pt.bodies)
+		maps.Copy(i18n, pt.i18n)
+		maps.Copy(reads, pt.reads)
 	}
-	return out
+	return bodies, i18n, reads
 }
 
 func words(b []byte, fn func([]byte)) {
@@ -714,7 +762,7 @@ func (p *Project) internalTarget(base, link string, where at) (string, string, b
 	return pathPart, frag, true
 }
 
-func (p *Project) checkTarget(where at, link, target, frag string, files map[string]bool, records map[string]*OutRecord, redirects *redirectSet, linked map[string]bool) {
+func (p *Project) checkTarget(where at, link, target, frag string, files, urlFiles map[string]bool, urlRecords map[string]*OutRecord, redirects *redirectSet, linked map[string]bool) {
 	if slices.Contains(p.endpoints, target) {
 		return
 	}
@@ -722,12 +770,8 @@ func (p *Project) checkTarget(where at, link, target, frag string, files map[str
 		p.report(where, findLink, link, "link %s goes through a redirect; link to %s instead", link, redirects.dest[target])
 		return
 	}
-	file := strings.TrimPrefix(target, "/")
-	if strings.HasSuffix(target, "/") {
-		file += "index.html"
-	}
-	if !files[file] {
-		if !strings.HasSuffix(target, "/") && files[file+"/index.html"] {
+	if !urlFiles[target] {
+		if !strings.HasSuffix(target, "/") && urlFiles[target+"/"] {
 			p.report(where, findLink, link, "link %s must end with a slash (%s/)", link, target)
 			return
 		}
@@ -738,7 +782,7 @@ func (p *Project) checkTarget(where at, link, target, frag string, files map[str
 	if frag == "" {
 		return
 	}
-	r := records[file]
+	r := urlRecords[target]
 	if r == nil {
 		return
 	}

@@ -1554,3 +1554,19 @@ func TestRetryFailedOutput(t *testing.T) {
 		})
 	}
 }
+
+func TestNegativeSliceAndShortcodeBounds(t *testing.T) {
+	d := site(t)
+	edit(t, d, "layouts/about.html", "<h1>", `{{ range first -1 (list "a" "b") }}bad{{ end }}{{ range last -1 (list "a" "b") }}bad{{ end }}{{ len (after -1 (list "a" "b")) }}<h1>`)
+	edit(t, d, "layouts/shortcodes/tip.html", `{{ .Inner }}`, `{{ with .Get -1 }}bad{{ end }}{{ .Inner }}`)
+	if err := buildErr(d); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(filepath.Join(d, "public/om/index.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(b, []byte("2<h1>")) {
+		t.Fatalf("unexpected output:\n%s", b)
+	}
+}

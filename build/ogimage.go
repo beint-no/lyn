@@ -168,7 +168,7 @@ func prepareOGImage(t ogText, favicon []byte) (func() []byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	semi, bold := faces()[1], faces()[2]
+	semi, bold := faces()[0], faces()[1]
 	for _, c := range []struct {
 		fc   *face
 		s, k string
@@ -183,7 +183,7 @@ func prepareOGImage(t ogText, favicon []byte) (func() []byte, error) {
 func drawOGImage(t ogText, icon *svgIcon) []byte {
 	icons := make(chan *image.NRGBA, 1)
 	go func() { icons <- icon.render(ogIcon, false) }()
-	semi, bold := faces()[1], faces()[2]
+	semi, bold := faces()[0], faces()[1]
 	raw := icon.accent()
 	bg := mix(white, raw, ogTint)
 	accent := raw
@@ -308,7 +308,8 @@ func (p *Project) planOGImage(old, ns *State, files map[string]bool) []writeJob 
 		return nil
 	}
 	t := p.ogText()
-	stamp := "og:" + strconv.FormatUint(sum64(bytes.Join([][]byte{[]byte(t.host), []byte(t.title), []byte(t.tagline), favicon}, []byte{0})), 36)
+	input := bytes.Join([][]byte{[]byte(t.host), []byte(t.title), []byte(t.tagline), favicon}, []byte{0})
+	stamp := "og:" + strconv.FormatUint(sum64(input), 36)
 	files[ogName] = true
 	ns.Files[ogName] = stamp
 	if old != nil && old.Files[ogName] == stamp {
@@ -323,7 +324,6 @@ func (p *Project) planOGImage(old, ns *State, files map[string]bool) []writeJob 
 		delete(ns.Files, ogName)
 		return nil
 	}
-	input := bytes.Join([][]byte{[]byte(t.host), []byte(t.title), []byte(t.tagline), favicon}, []byte{0})
 	return []writeJob{{dst: ogName, gen: func() []byte { return renderCached("og", input, gen) }}}
 }
 

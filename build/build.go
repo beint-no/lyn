@@ -14,7 +14,6 @@ import (
 	"runtime"
 	"runtime/debug"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -138,7 +137,7 @@ func (b *Builder) statePath() string { return filepath.Join(b.Root, ".lyn", "sta
 
 func (b *Builder) scanPath() string { return filepath.Join(b.Root, ".lyn", "content") }
 
-func binaryID() string {
+var binaryID = sync.OnceValue(func() string {
 	exe, err := os.Executable()
 	if err != nil {
 		return "unknown"
@@ -152,7 +151,7 @@ func binaryID() string {
 		id += bi.Main.Version
 	}
 	return id
-}
+})
 
 func (b *Builder) loadState() {
 	if b.loaded {
@@ -378,23 +377,24 @@ func (b *Builder) Build() (*Result, error) {
 	for range runtime.GOMAXPROCS(0) {
 		wg.Go(func() {
 			for o := range work {
-				html, rec, err := p.render(o)
+				bp, rec, err := p.render(o)
 				if err != nil {
 					p.renderFailed(o.page, err)
 					continue
 				}
+				html := *bp
 				r := p.toRecord(o, rec, html)
 				var prev *OutRecord
 				if old != nil {
 					prev = old.Outputs[o.path]
 				}
 				if prev == nil || prev.Hash != r.Hash {
-					wr.ch <- writeJob{dst: o.path, data: html, pooled: true}
+					wr.ch <- writeJob{dst: o.path, data: html, pooled: bp}
 					mu.Lock()
 					written++
 					mu.Unlock()
 				} else {
-					putBuf(html)
+					putBuf(bp)
 				}
 				mu.Lock()
 				records[o.path] = r
@@ -519,16 +519,18 @@ func (p *Project) prepare() {
 		res.idx = int32(len(p.resources))
 		p.resources = append(p.resources, res)
 	}
+	var sortBuf []byte
 	for _, pg := range p.pages {
 		for _, r := range pg.Resources {
 			r.idx = int32(len(p.resources))
 			p.resources = append(p.resources, r)
 		}
-		h := newHash64()
-		h.WriteString(pg.Title)
-		h.WriteString(strconv.Itoa(pg.Weight))
-		h.WriteString(pg.Date.String())
-		pg.sortHash = h.Sum64()
+		sortBuf = append(sortBuf[:0], pg.Title...)
+		sortBuf = append(sortBuf, 0)
+		sortBuf = binary.LittleEndian.AppendUint64(sortBuf, uint64(pg.Weight))
+		sortBuf = binary.LittleEndian.AppendUint64(sortBuf, uint64(pg.Date.Unix()))
+		sortBuf = binary.LittleEndian.AppendUint32(sortBuf, uint32(pg.Date.Nanosecond()))
+		pg.sortHash = sum64(sortBuf)
 		p.trackMap(pg.Params, pg.File+"#params")
 	}
 	p.readKeys = make([]readKeys, len(p.maps))
@@ -554,9 +556,7 @@ func (p *Project) newState() *State {
 		}
 	}
 	for i, k := range p.data.Keys {
-		h := newHash64()
-		gobHash(h, p.data.Vals[i])
-		s.Data["data."+k] = h.Sum64()
+		s.Data["data."+k] = sum64(appendValueKey(nil, p.data.Vals[i]))
 	}
 	for name, a := range p.assets {
 		s.Assets["asset:"+name] = sumString64(a.stamp)
@@ -574,8 +574,6 @@ func (p *Project) newState() *State {
 	}
 	return s
 }
-
-func gobHash(w io.Writer, v any) { w.Write(appendValueKey(nil, v)) }
 
 func appendValueKey(b []byte, v any) []byte {
 	switch t := v.(type) {
@@ -717,6 +715,15 @@ func (b *Builder) dirty(p *Project, old, ns *State, outs []*output, full bool) m
 		return out
 	}
 	i18nChanged := changedKeys(ns.I18n, old.I18n)
+	var i18nKeyChanged map[string]bool
+	if len(i18nChanged) > 0 {
+		i18nKeyChanged = make(map[string]bool, len(i18nChanged))
+		for k := range i18nChanged {
+			if _, bare, ok := strings.Cut(k, ":"); ok {
+				i18nKeyChanged[bare] = true
+			}
+		}
+	}
 	dataChanged := changedKeys(ns.Data, old.Data)
 	assetChanged := changedKeys(ns.Assets, old.Assets)
 	staticChanged := len(changedKeys(ns.Statics, old.Statics)) > 0
@@ -732,10 +739,6 @@ func (b *Builder) dirty(p *Project, old, ns *State, outs []*output, full bool) m
 		}
 		return false
 	}
-	langs := make([]string, 0, len(p.Languages))
-	for _, l := range p.Languages {
-		langs = append(langs, l.Code)
-	}
 	for _, o := range outs {
 		r := old.Outputs[o.path]
 		switch {
@@ -747,25 +750,23 @@ func (b *Builder) dirty(p *Project, old, ns *State, outs []*output, full bool) m
 			any(r.RColls, rcollChanged),
 			any(r.Paths, pathChanged),
 			any(r.Res, assetChanged),
+			any(r.I18n, i18nKeyChanged),
 			r.Year && yearChanged:
 			d[o.path] = true
 			continue
 		}
-		if len(i18nChanged) > 0 {
-			for _, k := range r.I18n {
-				for _, l := range langs {
-					if i18nChanged[l+":"+k] {
-						d[o.path] = true
-					}
-				}
-			}
-		}
 		if len(dataChanged) > 0 {
 			for _, k := range r.Reads {
+				matched := false
 				for dk := range dataChanged {
 					if strings.HasPrefix(k, dk+".") || strings.HasPrefix(k, dk+"\x00") || strings.HasPrefix(k, dk+"[") {
 						d[o.path] = true
+						matched = true
+						break
 					}
+				}
+				if matched {
+					break
 				}
 			}
 		}
@@ -775,51 +776,75 @@ func (b *Builder) dirty(p *Project, old, ns *State, outs []*output, full bool) m
 
 func (p *Project) toRecord(o *output, rec *recorder, html []byte) *OutRecord {
 	r := &OutRecord{Page: pageKey(o.page), Hash: sum64(html), Year: rec.year}
-	for _, id := range o.layout.files {
-		r.Templates = append(r.Templates, p.tpl.files[id])
+	if len(o.layout.files) > 0 {
+		r.Templates = make([]string, len(o.layout.files))
+		for i, id := range o.layout.files {
+			r.Templates[i] = p.tpl.files[id]
+		}
 	}
 	keys := func(list []int32) []string {
-		out := make([]string, 0, len(list))
-		for _, i := range list {
-			out = append(out, pageKey(p.pages[i]))
+		if len(list) == 0 {
+			return nil
+		}
+		out := make([]string, len(list))
+		for i, idx := range list {
+			out[i] = pageKey(p.pages[idx])
 		}
 		return out
 	}
-	covered := map[*Page]bool{}
-	for _, i := range rec.colls {
-		covered[p.pages[i]] = true
-	}
-	rcov := map[*Page]bool{}
-	for _, i := range rec.rcolls {
-		rcov[p.pages[i]] = true
-	}
-	metas := rec.metas[:0:0]
-	for _, i := range rec.metas {
-		pg := p.pages[i]
-		if pg.Parent != nil && covered[pg.Parent] {
-			continue
-		}
-		skip := false
-		for a := pg.Parent; a != nil && len(rcov) > 0; a = a.Parent {
-			if rcov[a] {
-				skip = true
-				break
+	metas := rec.metas
+	if len(rec.colls) > 0 || len(rec.rcolls) > 0 {
+		var covered map[*Page]bool
+		if len(rec.colls) > 0 {
+			covered = make(map[*Page]bool, len(rec.colls))
+			for _, i := range rec.colls {
+				covered[p.pages[i]] = true
 			}
 		}
-		if !skip {
-			metas = append(metas, i)
+		var rcov map[*Page]bool
+		if len(rec.rcolls) > 0 {
+			rcov = make(map[*Page]bool, len(rec.rcolls))
+			for _, i := range rec.rcolls {
+				rcov[p.pages[i]] = true
+			}
+		}
+		metas = rec.metas[:0:0]
+		for _, i := range rec.metas {
+			pg := p.pages[i]
+			if pg.Parent != nil && covered[pg.Parent] {
+				continue
+			}
+			skip := false
+			for a := pg.Parent; a != nil && len(rcov) > 0; a = a.Parent {
+				if rcov[a] {
+					skip = true
+					break
+				}
+			}
+			if !skip {
+				metas = append(metas, i)
+			}
 		}
 	}
 	r.Metas, r.Bodies, r.Colls, r.RColls = keys(metas), keys(rec.bodies), keys(rec.colls), keys(rec.rcolls)
 	r.Paths = rec.paths
-	for _, i := range rec.i18n {
-		r.I18n = append(r.I18n, p.i18nKeys[i])
+	if len(rec.i18n) > 0 {
+		r.I18n = make([]string, len(rec.i18n))
+		for i, id := range rec.i18n {
+			r.I18n[i] = p.i18nKeys[id]
+		}
 	}
-	for _, x := range rec.reads {
-		r.Reads = append(r.Reads, p.readKey(x))
+	if len(rec.reads) > 0 {
+		r.Reads = make([]string, len(rec.reads))
+		for i, x := range rec.reads {
+			r.Reads[i] = p.readKey(x)
+		}
 	}
-	for _, i := range rec.res {
-		r.Res = append(r.Res, resKey(p.resources[i]))
+	if len(rec.res) > 0 {
+		r.Res = make([]string, len(rec.res))
+		for i, id := range rec.res {
+			r.Res[i] = resKey(p.resources[id])
+		}
 	}
 	for _, i := range rec.inline {
 		res := p.resources[i]
@@ -839,7 +864,7 @@ type writeJob struct {
 	res    *Resource
 	svg    string
 	gen    func() []byte
-	pooled bool
+	pooled *[]byte
 }
 
 type writers struct {
@@ -898,8 +923,8 @@ func (p *Project) startWriters() *writers {
 				if err := writeFile(filepath.Join(p.Out, filepath.FromSlash(j.dst)), data); err != nil {
 					w.fail(err)
 				}
-				if j.pooled {
-					putBuf(data)
+				if j.pooled != nil {
+					putBuf(j.pooled)
 				}
 			}
 		})
@@ -1032,20 +1057,23 @@ func removeEmptyDirs(root string) {
 }
 
 func (p *Project) sitemap(records map[string]*OutRecord) []byte {
-	var b bytes.Buffer
-	b.WriteString(`<?xml version="1.0" encoding="utf-8" standalone="yes"?>` + "\n")
-	b.WriteString(`<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">` + "\n")
+	b := make([]byte, 0, 256+len(p.pages)*160)
+	b = append(b, "<?xml version=\"1.0\" encoding=\"utf-8\" standalone=\"yes\"?>\n"...)
+	b = append(b, "<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\" xmlns:xhtml=\"http://www.w3.org/1999/xhtml\">\n"...)
 	for _, s := range p.Sites {
 		for _, pg := range s.Pages {
 			r := records[outPath(pg)]
 			if pg.NoIndex || r == nil || r.Scan.NoIndex {
 				continue
 			}
-			b.WriteString("<url><loc>")
-			b.Write(escapeHTML(nil, p.BaseURL+pg.RelPermalink))
-			b.WriteString("</loc>")
+			b = append(b, "<url><loc>"...)
+			b = escapeHTML(b, p.BaseURL)
+			b = escapeHTML(b, pg.RelPermalink)
+			b = append(b, "</loc>"...)
 			if !pg.Lastmod.IsZero() {
-				b.WriteString("<lastmod>" + pg.Lastmod.Format("2006-01-02") + "</lastmod>")
+				b = append(b, "<lastmod>"...)
+				b = pg.Lastmod.AppendFormat(b, "2006-01-02")
+				b = append(b, "</lastmod>"...)
 			}
 			for _, alt := range r.Scan.Alts {
 				lang, href, _ := strings.Cut(alt, " ")
@@ -1055,13 +1083,17 @@ func (p *Project) sitemap(records map[string]*OutRecord) []byte {
 						continue
 					}
 				}
-				fmt.Fprintf(&b, `<xhtml:link rel="alternate" hreflang="%s" href="%s"/>`, escapeHTML(nil, lang), escapeHTML(nil, href))
+				b = append(b, `<xhtml:link rel="alternate" hreflang="`...)
+				b = escapeHTML(b, lang)
+				b = append(b, `" href="`...)
+				b = escapeHTML(b, href)
+				b = append(b, `"/>`...)
 			}
-			b.WriteString("</url>\n")
+			b = append(b, "</url>\n"...)
 		}
 	}
-	b.WriteString("</urlset>\n")
-	return b.Bytes()
+	b = append(b, "</urlset>\n"...)
+	return b
 }
 
 func (p *Project) robots() []byte {

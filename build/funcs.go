@@ -262,17 +262,17 @@ func init() {
 			return v
 		}},
 		"first": {2, 2, func(s *st, a []any, loc string) any {
-			n := toInt(a[0], loc)
+			n := max(0, toInt(a[0], loc))
 			l := asList(a[1], loc)
 			return sameKind(a[1], l[:min(n, len(l))])
 		}},
 		"last": {2, 2, func(s *st, a []any, loc string) any {
-			n := toInt(a[0], loc)
+			n := max(0, toInt(a[0], loc))
 			l := asList(a[1], loc)
 			return sameKind(a[1], l[max(0, len(l)-n):])
 		}},
 		"after": {2, 2, func(s *st, a []any, loc string) any {
-			n := toInt(a[0], loc)
+			n := max(0, toInt(a[0], loc))
 			l := asList(a[1], loc)
 			return sameKind(a[1], l[min(n, len(l)):])
 		}},

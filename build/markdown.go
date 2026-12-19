@@ -33,7 +33,6 @@ type mdState struct {
 	page   *Page
 	errs   []string
 	images int
-	loc    string
 	src    []byte
 	base   int
 }
@@ -125,7 +124,6 @@ func (linkTransformer) Transform(doc *ast.Document, reader text.Reader, pc parse
 			} else {
 				x.Destination = []byte(out)
 			}
-		case *ast.AutoLink:
 		case *ast.Image:
 			dest := string(x.Destination)
 			if out, err := ms.r.resolveImage(ms.page, dest); err != nil {
@@ -162,10 +160,24 @@ func renderImage(w util.BufWriter, source []byte, node ast.Node, entering bool) 
 		w.WriteByte('"')
 	}
 	if v, ok := n.AttributeString("width"); ok {
-		fmt.Fprintf(w, ` width="%v" height="%v"`, string(v.([]byte)), func() string { h, _ := n.AttributeString("height"); return string(h.([]byte)) }())
+		if wb, ok := v.([]byte); ok {
+			if hv, ok := n.AttributeString("height"); ok {
+				if hb, ok := hv.([]byte); ok {
+					w.WriteString(` width="`)
+					w.Write(wb)
+					w.WriteString(`" height="`)
+					w.Write(hb)
+					w.WriteByte('"')
+				}
+			}
+		}
 	}
 	if v, ok := n.AttributeString("loading"); ok {
-		fmt.Fprintf(w, ` loading="%s" decoding="async"`, v.([]byte))
+		if lb, ok := v.([]byte); ok {
+			w.WriteString(` loading="`)
+			w.Write(lb)
+			w.WriteString(`" decoding="async"`)
+		}
 	}
 	w.WriteByte('>')
 	return ast.WalkSkipChildren, nil

@@ -437,7 +437,7 @@ func init() {
 	rl.sc = func(s *st, x *shortcodeCtx, args []any, loc string) any {
 		switch k := args[0].(type) {
 		case int:
-			if k < len(x.positional) {
+			if k >= 0 && k < len(x.positional) {
 				return x.positional[k]
 			}
 			return nil

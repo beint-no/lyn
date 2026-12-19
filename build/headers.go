@@ -24,11 +24,17 @@ func (p *Project) checkHeaders(files map[string]bool) {
 	frameOptions := false
 	permissionsPolicy := false
 	var urls []string
-	for f := range files {
-		urls = append(urls, "/"+f)
-		if f == "index.html" || strings.HasSuffix(f, "/index.html") {
-			urls = append(urls, "/"+strings.TrimSuffix(f, "index.html"))
+	allURLs := func() []string {
+		if urls == nil {
+			urls = make([]string, 0, len(files)*2)
+			for f := range files {
+				urls = append(urls, "/"+f)
+				if f == "index.html" || strings.HasSuffix(f, "/index.html") {
+					urls = append(urls, "/"+strings.TrimSuffix(f, "index.html"))
+				}
+			}
 		}
+		return urls
 	}
 	seen := map[string]int{}
 	rule, ruleLine, headers := "", 0, 0
@@ -97,6 +103,12 @@ func (p *Project) checkHeaders(files map[string]bool) {
 				p.errs.add("static/_headers:%d: lyn already caches /%s* immutably; remove this rule", n, assetDir)
 				continue
 			}
+			if pattern == "/*" {
+				if len(files) == 0 {
+					p.errs.add("static/_headers:%d: rule %s matches no file in the build; fix the path or remove the rule", n, trim)
+				}
+				continue
+			}
 			re := "^" + strings.ReplaceAll(regexp.QuoteMeta(pattern), `\*`, ".*") + "$"
 			re = placeholderRE.ReplaceAllString(re, "[^/]+")
 			rx, err := regexp.Compile(re)
@@ -104,7 +116,7 @@ func (p *Project) checkHeaders(files map[string]bool) {
 				p.errs.add("static/_headers:%d: invalid URL rule %s", n, trim)
 				continue
 			}
-			matched := slices.ContainsFunc(urls, rx.MatchString)
+			matched := slices.ContainsFunc(allURLs(), rx.MatchString)
 			if !matched {
 				p.errs.add("static/_headers:%d: rule %s matches no file in the build; fix the path or remove the rule", n, trim)
 			}

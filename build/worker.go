@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -164,28 +165,51 @@ func workerFirst(patterns []string, pathname string) bool {
 	return matched
 }
 
+func stampSize(stamp string) (int, bool) {
+	before, _, ok := strings.Cut(stamp, ":")
+	if !ok {
+		return 0, false
+	}
+	n, err := strconv.Atoi(before)
+	return n, err == nil
+}
+
+func sizeLimit(name string) (int, string) {
+	switch filepath.Ext(name) {
+	case ".avif", ".svg":
+		return maxImageBytes, "image"
+	case ".css", ".js":
+		return maxCodeBytes, "file"
+	}
+	return 0, ""
+}
+
 func (p *Project) checkSizes() {
 	check := func(name string, size int) {
-		limit, what := 0, ""
-		switch filepath.Ext(name) {
-		case ".avif", ".svg":
-			limit, what = maxImageBytes, "image"
-		case ".css", ".js":
-			limit, what = maxCodeBytes, "file"
-		}
+		limit, what := sizeLimit(name)
 		if limit > 0 && size > limit {
 			p.errs.add("%s: %s is %d KB, over the %d KB budget; shrink it or split it", name, what, size>>10, limit>>10)
 		}
 	}
 	for _, r := range p.resources {
+		if limit, _ := sizeLimit(r.src); limit == 0 {
+			continue
+		}
 		if r.asset && r.data != nil {
 			check("assets/"+r.Name, len(r.data))
+		} else if size, ok := stampSize(r.stamp); ok {
+			check(r.src, size)
 		} else if fi, err := os.Stat(filepath.Join(p.Root, r.src)); err == nil {
 			check(r.src, int(fi.Size()))
 		}
 	}
-	for _, f := range p.static {
-		if fi, err := os.Stat(filepath.Join(p.Root, "static", f)); err == nil {
+	for i, f := range p.static {
+		if limit, _ := sizeLimit(f); limit == 0 {
+			continue
+		}
+		if size, ok := stampSize(p.staticStamps[i]); ok {
+			check("static/"+f, size)
+		} else if fi, err := os.Stat(filepath.Join(p.Root, "static", f)); err == nil {
 			check("static/"+f, int(fi.Size()))
 		}
 	}

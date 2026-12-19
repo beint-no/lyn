@@ -21,5 +21,11 @@ func New(fi fs.FileInfo) Stamp {
 }
 
 func (s Stamp) String() string {
-	return strconv.FormatInt(s.size, 10) + ":" + strconv.FormatInt(s.mod, 10) + ":" + strconv.FormatUint(s.ino, 10)
+	var b [64]byte
+	p := strconv.AppendInt(b[:0], s.size, 10)
+	p = append(p, ':')
+	p = strconv.AppendInt(p, s.mod, 10)
+	p = append(p, ':')
+	p = strconv.AppendUint(p, s.ino, 10)
+	return string(p)
 }

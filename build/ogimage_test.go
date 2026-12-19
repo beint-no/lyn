@@ -119,12 +119,12 @@ func TestOGText(t *testing.T) {
 	if _, err := png.Decode(bytes.NewReader(gen())); err != nil {
 		t.Fatal(err)
 	}
-	bold := fontFace(true)
-	lines := wrapLines(long.tagline, ogTagLines, func(s string) bool { return faces()[1].measure(s, ogTagPx) <= ogCol })
+	semi, bold := faces()[0], faces()[1]
+	lines := wrapLines(long.tagline, ogTagLines, func(s string) bool { return semi.measure(s, ogTagPx) <= ogCol })
 	if len(lines) != ogTagLines || lines[len(lines)-1][len(lines[len(lines)-1])-3:] != "…" {
 		t.Fatalf("tagline not capped: %q", lines)
 	}
-	if w := bold.measure("AV", 100); w >= bold.advance('A')*100+bold.advance('V')*100 {
+	if w := bold.measure("AV", 100); w >= bold.measure("A", 100)+bold.measure("V", 100) {
 		t.Fatalf("no kerning: %v", w)
 	}
 }

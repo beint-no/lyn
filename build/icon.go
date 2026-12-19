@@ -42,8 +42,6 @@ func (m affine) mul(n affine) affine {
 	}
 }
 
-func (m affine) scale() float64 { return math.Sqrt(math.Abs(m[0]*m[3] - m[1]*m[2])) }
-
 type gradStop struct {
 	off float64
 	c   color.NRGBA
@@ -458,12 +456,25 @@ func parsePath(d string) ([][]pt, []bool, error) {
 			}
 			return q
 		}
-		need := map[byte]int{'M': 2, 'L': 2, 'H': 1, 'V': 1, 'C': 6, 'S': 4, 'Q': 4, 'T': 2, 'A': 7, 'Z': 0}[cmd&^0x20]
+		up := cmd &^ 0x20
+		var need int
+		switch up {
+		case 'M', 'L', 'T':
+			need = 2
+		case 'H', 'V':
+			need = 1
+		case 'C':
+			need = 6
+		case 'S', 'Q':
+			need = 4
+		case 'A':
+			need = 7
+		}
 		nums = nums[:0]
 		for k := range need {
 			var f float64
 			var ok bool
-			if cmd&^0x20 == 'A' && (k == 3 || k == 4) {
+			if up == 'A' && (k == 3 || k == 4) {
 				f, ok = readFlag()
 			} else {
 				f, ok = readNum()
@@ -473,7 +484,6 @@ func parsePath(d string) ([][]pt, []bool, error) {
 			}
 			nums = append(nums, f)
 		}
-		up := cmd &^ 0x20
 		switch up {
 		case 'M':
 			flush(false)
