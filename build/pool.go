@@ -6,23 +6,24 @@ import (
 	"sync"
 )
 
-var outBufs sync.Pool
+var outBufs = sync.Pool{New: func() any { return new([]byte) }}
 
-func getBuf(size int) []byte {
-	if b, ok := outBufs.Get().(*[]byte); ok {
-		return (*b)[:0]
+func getBuf(size int) *[]byte {
+	bp := outBufs.Get().(*[]byte)
+	if cap(*bp) < size {
+		*bp = make([]byte, 0, size)
+	} else {
+		*bp = (*bp)[:0]
 	}
-	if size == 0 {
-		return nil
-	}
-	return make([]byte, 0, size)
+	return bp
 }
 
-func putBuf(b []byte) {
-	if cap(b) == 0 || cap(b) > 1<<20 {
+func putBuf(bp *[]byte) {
+	if bp == nil || cap(*bp) > 1<<20 {
 		return
 	}
-	outBufs.Put(&b)
+	*bp = (*bp)[:0]
+	outBufs.Put(bp)
 }
 
 var bufWriters = sync.Pool{New: func() any { return bufio.NewWriterSize(nil, 4096) }}

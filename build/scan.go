@@ -70,6 +70,14 @@ type ScanErr struct {
 var varUseRE = regexp.MustCompile(`var\(\s*(--[A-Za-z0-9_-]+)\s*([,)])`)
 var varDefRE = regexp.MustCompile(`(?:^|;)\s*(--[A-Za-z0-9_-]+)\s*:`)
 
+var (
+	doctypeHTML = []byte("<!doctype html>")
+	closeScript = []byte("</script")
+	closeStyle  = []byte("</style")
+	closeTitle  = []byte("</title")
+	closeText   = []byte("</textarea")
+)
+
 func scanHTML(b []byte) Scan {
 	var s Scan
 	var stack []openTag
@@ -87,7 +95,7 @@ func scanHTML(b []byte) Scan {
 	lastHeading := 0
 	s.H1Off = -1
 	seenIDs := map[string]bool{}
-	popovers := map[string]bool{}
+	var popovers map[string]bool
 	errf := func(off int, words []string, format string, args ...any) {
 		if len(s.Errs) < 20 {
 			s.Errs = append(s.Errs, ScanErr{off, fmt.Sprintf(format, args...), words})
@@ -190,7 +198,7 @@ func scanHTML(b []byte) Scan {
 			if end < 0 {
 				return s
 			}
-			if len(bytes.TrimSpace(b[:i])) == 0 && bytes.EqualFold(bytes.Join(bytes.Fields(b[i:i+end+1]), []byte(" ")), []byte("<!doctype html>")) {
+			if len(bytes.TrimSpace(b[:i])) == 0 && (bytes.EqualFold(b[i:i+end+1], doctypeHTML) || bytes.EqualFold(bytes.Join(bytes.Fields(b[i:i+end+1]), []byte(" ")), doctypeHTML)) {
 				doctype = true
 			}
 			i += end + 1
@@ -273,7 +281,6 @@ func scanHTML(b []byte) Scan {
 		var cls, id, style, href, alt, metaName, metaContent, rel, title, typ, hreflang, src, srcset, sizes string
 		hasAlt, hidden, scripted, hasW, hasH, hasItemprop, hasPopover, hasLang := false, false, false, false, false, false, false, false
 		disabled, named := false, false
-		var loads []string
 		w, h := -1, -1
 		for k := range needName {
 			needName[k].child = true
@@ -309,8 +316,8 @@ func scanHTML(b []byte) Scan {
 				if a.name == "src" {
 					src = a.val
 				}
-				if a.name != "href" {
-					loads = append(loads, a.val)
+				if a.name != "href" && hasPrefixFold(a.val, "https://") {
+					s.Loads = append(s.Loads, a.val)
 				}
 
 			case "srcset":
@@ -318,7 +325,9 @@ func scanHTML(b []byte) Scan {
 				for part := range strings.SplitSeq(a.val, ",") {
 					if f := strings.Fields(part); len(f) > 0 {
 						s.Links = append(s.Links, f[0])
-						loads = append(loads, f[0])
+						if hasPrefixFold(f[0], "https://") {
+							s.Loads = append(s.Loads, f[0])
+						}
 					}
 				}
 			case "sizes":
@@ -390,19 +399,17 @@ func scanHTML(b []byte) Scan {
 			}
 		}
 		if hasPopover && id != "" {
+			if popovers == nil {
+				popovers = map[string]bool{}
+			}
 			popovers[id] = true
 		}
 		if name == "link" && href != "" {
-			if !relIn(rel, linkOnlyRels) {
-				loads = append(loads, href)
+			if !relIn(rel, linkOnlyRels) && hasPrefixFold(href, "https://") {
+				s.Loads = append(s.Loads, href)
 			}
 			if !relIn(rel, connectionRels) || externalLinkProblem(href) != "" {
 				s.Links = append(s.Links, href)
-			}
-		}
-		for _, l := range loads {
-			if hasPrefixFold(l, "https://") {
-				s.Loads = append(s.Loads, l)
 			}
 		}
 		switch name {
@@ -445,7 +452,9 @@ func scanHTML(b []byte) Scan {
 			s.IDs = append(s.IDs, id)
 		}
 		if cls != "" {
-			s.Classes = append(s.Classes, strings.Fields(cls)...)
+			for c := range strings.FieldsSeq(cls) {
+				s.Classes = append(s.Classes, c)
+			}
 		}
 		if style != "" {
 			for _, m := range varDefRE.FindAllStringSubmatch(style, -1) {
@@ -476,7 +485,13 @@ func scanHTML(b []byte) Scan {
 			if !hasW || !hasH {
 				errf(at, []string{"<img", src}, "<img> without width and height; set both to the image's size so the page does not jump while it loads")
 			} else if w > 0 && h > 0 && src != "" && !isExternal(src) && !strings.HasPrefix(src, "data:") {
-				s.ImgSizes = append(s.ImgSizes, src+" "+strconv.Itoa(w)+" "+strconv.Itoa(h))
+				var ib [64]byte
+				p := append(ib[:0], src...)
+				p = append(p, ' ')
+				p = strconv.AppendInt(p, int64(w), 10)
+				p = append(p, ' ')
+				p = strconv.AppendInt(p, int64(h), 10)
+				s.ImgSizes = append(s.ImgSizes, string(p))
 			}
 			if strings.TrimSpace(alt) != "" {
 				for k := range needName {
@@ -514,35 +529,43 @@ func scanHTML(b []byte) Scan {
 				needName = append(needName, nameReq{tag: name, off: at, ok: strings.TrimSpace(title) != "" || tplDepth > 0, exempt: id != "" || hidden || scripted})
 			}
 		case "meta":
-			var key strings.Builder
-			key.WriteString(strings.ToLower(metaName))
+			low := strings.ToLower(metaName)
+			key := low
+			var keyBuf strings.Builder
 			for _, a := range attrs {
 				switch a.name {
 				case "charset":
 					charset = true
 				case "media":
-					key.WriteString(" " + a.val)
+					if keyBuf.Len() == 0 {
+						keyBuf.WriteString(low)
+					}
+					keyBuf.WriteByte(' ')
+					keyBuf.WriteString(a.val)
 				}
 			}
-			if key.String() == "viewport" {
+			if keyBuf.Len() > 0 {
+				key = keyBuf.String()
+			}
+			if key == "viewport" {
 				viewport = true
 				if msg := viewportProblem(metaContent); msg != "" {
 					errf(at, []string{"viewport"}, "%s", msg)
 				}
 			}
-			if metaName != "" && !repeatableMeta(key.String()) {
-				if slices.Contains(metas, key.String()) {
+			if metaName != "" && !repeatableMeta(key) {
+				if slices.Contains(metas, key) {
 					errf(at, []string{metaName}, "<meta> %s appears twice; keep one", metaName)
 				}
-				metas = append(metas, key.String())
+				metas = append(metas, key)
 			}
-			if absoluteMeta(key.String()) && !hasPrefixFold(metaContent, "https://") && !hasPrefixFold(metaContent, "http://") {
+			if absoluteMeta(key) && !hasPrefixFold(metaContent, "https://") && !hasPrefixFold(metaContent, "http://") {
 				errf(at, []string{metaName}, "<meta> %s must be an absolute https:// URL, not %q; social sites ignore relative URLs", metaName, metaContent)
 			}
-			if low := strings.ToLower(metaName); metaContent != "" && slices.Contains(socialMetas, low) {
+			if metaContent != "" && slices.Contains(socialMetas, low) {
 				s.Social = append(s.Social, low)
 			}
-			switch strings.ToLower(metaName) {
+			switch low {
 			case "description":
 				s.Desc = metaContent
 			case "robots":
@@ -559,7 +582,18 @@ func scanHTML(b []byte) Scan {
 		}
 		switch name {
 		case "script", "style", "title", "textarea":
-			closeAt := indexFold(b[i:], []byte("</"+name))
+			var closer []byte
+			switch name {
+			case "script":
+				closer = closeScript
+			case "style":
+				closer = closeStyle
+			case "title":
+				closer = closeTitle
+			default:
+				closer = closeText
+			}
+			closeAt := indexFold(b[i:], closer)
 			if closeAt < 0 {
 				errf(at, []string{"<" + name}, "<%s> is never closed; add </%s>", name, name)
 				return s

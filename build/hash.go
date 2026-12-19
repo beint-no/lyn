@@ -68,25 +68,3 @@ func sum128(b []byte) [16]byte {
 	binary.LittleEndian.PutUint64(out[8:], sum64Seed(b, wyp2))
 	return out
 }
-
-type hash64 struct {
-	buf []byte
-}
-
-func newHash64() *hash64 {
-	return &hash64{}
-}
-
-func (h *hash64) Write(p []byte) (int, error) {
-	h.buf = append(h.buf, p...)
-	return len(p), nil
-}
-
-func (h *hash64) WriteString(s string) (int, error) {
-	h.buf = append(h.buf, s...)
-	return len(s), nil
-}
-
-func (h *hash64) Sum64() uint64 {
-	return sum64(h.buf)
-}

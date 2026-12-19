@@ -104,7 +104,7 @@ func (p *Project) checkStaticScripts(static map[string][]byte) {
 	}
 }
 
-func (p *Project) checkImageSizes(records map[string]*OutRecord, outKeys []string, old, ns *State) {
+func (p *Project) checkImageSizes(records map[string]*OutRecord, outKeys []string, outURLs map[string]string, old, ns *State) {
 	dims := map[string][2]int{}
 	known := map[string][2]int{}
 	for _, r := range p.resources {
@@ -117,15 +117,16 @@ func (p *Project) checkImageSizes(records map[string]*OutRecord, outKeys []strin
 		return true
 	})
 	for _, out := range outKeys {
+		pageURL := outURLs[out]
 		for _, entry := range records[out].Scan.ImgSizes {
-			f := strings.Fields(entry)
-			if len(f) != 3 {
+			src, rest, ok1 := strings.Cut(entry, " ")
+			ws, hs, ok2 := strings.Cut(rest, " ")
+			if !ok1 || !ok2 || strings.IndexByte(hs, ' ') >= 0 {
 				continue
 			}
-			src := f[0]
-			w, _ := strconv.Atoi(f[1])
-			h, _ := strconv.Atoi(f[2])
-			target, _, ok := p.internalTarget("/"+strings.TrimSuffix(out, "index.html"), src, at{})
+			w, _ := strconv.Atoi(ws)
+			h, _ := strconv.Atoi(hs)
+			target, _, ok := p.internalTarget(pageURL, src, at{})
 			if !ok || target == "" {
 				continue
 			}
@@ -197,23 +198,21 @@ func (p *Project) outputImageSize(target string) (int, int) {
 	return 0, 0
 }
 
+func afterDay(t time.Time, ty int, tm time.Month, td int) bool {
+	y, m, d := t.Date()
+	return y > ty || (y == ty && (m > tm || (m == tm && d > td)))
+}
+
 func (p *Project) checkDates() {
-	today := time.Now().Format("2006-01-02")
+	ty, tm, td := time.Now().Date()
 	for _, pg := range p.pages {
-		date, lastmod := "", ""
-		if pg.ownDate {
-			date = pg.Date.Format("2006-01-02")
-		}
-		if pg.ownLastmod {
-			lastmod = pg.Lastmod.Format("2006-01-02")
-		}
 		switch {
-		case date > today:
-			p.errs.add("%s: date %s is in the future; use the publication date", p.fmLoc(pg, "date"), date)
-		case lastmod > today:
-			p.errs.add("%s: lastmod %s is in the future; use the date of the last real change", p.fmLoc(pg, "lastmod"), lastmod)
-		case date != "" && lastmod != "" && pg.Lastmod.Before(pg.Date):
-			p.errs.add("%s: lastmod %s is before date %s; a page cannot change before it is published", p.fmLoc(pg, "lastmod"), lastmod, date)
+		case pg.ownDate && afterDay(pg.Date, ty, tm, td):
+			p.errs.add("%s: date %s is in the future; use the publication date", p.fmLoc(pg, "date"), pg.Date.Format("2006-01-02"))
+		case pg.ownLastmod && afterDay(pg.Lastmod, ty, tm, td):
+			p.errs.add("%s: lastmod %s is in the future; use the date of the last real change", p.fmLoc(pg, "lastmod"), pg.Lastmod.Format("2006-01-02"))
+		case pg.ownDate && pg.ownLastmod && pg.Lastmod.Before(pg.Date):
+			p.errs.add("%s: lastmod %s is before date %s; a page cannot change before it is published", p.fmLoc(pg, "lastmod"), pg.Lastmod.Format("2006-01-02"), pg.Date.Format("2006-01-02"))
 		}
 	}
 }

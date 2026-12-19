@@ -283,10 +283,12 @@ func outPath(pg *Page) string {
 	return strings.TrimPrefix(pg.RelPermalink, "/") + "index.html"
 }
 
-func (p *Project) render(o *output) (html []byte, rec *recorder, err error) {
+func (p *Project) render(o *output) (html *[]byte, rec *recorder, err error) {
 	rc := &rctx{p: p, page: o.page, site: o.page.site, rec: &recorder{}}
+	bp := getBuf(32 << 10)
 	defer func() {
 		if x := recover(); x != nil {
+			putBuf(bp)
 			if e, ok := x.(*tplError); ok {
 				err = e
 				return
@@ -294,12 +296,13 @@ func (p *Project) render(o *output) (html []byte, rec *recorder, err error) {
 			panic(x)
 		}
 	}()
-	s := &st{r: rc, dot: o.page, vars: make([]any, o.layout.nvars), out: getBuf(32 << 10)}
+	s := &st{r: rc, dot: o.page, vars: make([]any, o.layout.nvars), out: *bp}
 	s.vars[0] = o.page
 	rc.rec.meta(o.page)
 	o.layout.root(s)
 	rc.rec.compact()
-	return s.out, rc.rec, nil
+	*bp = s.out
+	return bp, rc.rec, nil
 }
 
 func (p *Project) renderFailed(pg *Page, err error) {

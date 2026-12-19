@@ -37,7 +37,6 @@ type tmpl struct {
 	memoOff  atomic.Bool
 	calls_   atomic.Int64
 	hits     atomic.Int64
-	used     atomic.Bool
 }
 
 type templates struct {
@@ -1002,7 +1001,6 @@ func (r *rctx) missHint() string {
 }
 
 func (r *rctx) callPartial(pt *tmpl, dot any, loc string) any {
-	pt.used.Store(true)
 	m := &r.p.tpl.memo
 	var key []byte
 	memo := r.tr == nil && !pt.memoOff.Load()
@@ -1034,7 +1032,8 @@ func (r *rctx) callPartial(pt *tmpl, dot any, loc string) any {
 		sub = &recorder{}
 		r.rec = sub
 	}
-	s := &st{r: r, dot: dot, vars: make([]any, pt.nvars), out: getBuf(0)}
+	bp := getBuf(0)
+	s := &st{r: r, dot: dot, vars: make([]any, pt.nvars), out: *bp}
 	s.vars[0] = dot
 	func() {
 		defer func() {
@@ -1048,6 +1047,8 @@ func (r *rctx) callPartial(pt *tmpl, dot any, loc string) any {
 	if s.ctrl == ctrlReturn {
 		val = s.ret
 	} else if pt.returns {
+		*bp = s.out
+		putBuf(bp)
 		fail(loc, "partial %q finished without return", pt.name)
 	} else {
 		val = HTML(s.out)
@@ -1055,7 +1056,8 @@ func (r *rctx) callPartial(pt *tmpl, dot any, loc string) any {
 			r.tr.html[unsafe.StringData(string(val.(HTML)))] = s.marks
 		}
 	}
-	putBuf(s.out)
+	*bp = s.out
+	putBuf(bp)
 	if memo {
 		sub.compact()
 		parent.merge(sub)
@@ -1165,14 +1167,6 @@ func (m *memoCache) put(key string, e *memoEntry) {
 	}
 	sh.m[key] = e
 	sh.mu.Unlock()
-}
-
-func (m *memoCache) reset() {
-	for i := range m.shards {
-		m.shards[i].mu.Lock()
-		m.shards[i].m = nil
-		m.shards[i].mu.Unlock()
-	}
 }
 
 func boolInt(b bool) int {

@@ -16,9 +16,6 @@ import (
 	"golang.org/x/image/vector"
 )
 
-//go:embed fonts/Inter-Regular.ttf
-var interRegular []byte
-
 //go:embed fonts/Inter-Bold.ttf
 var interBold []byte
 
@@ -26,55 +23,24 @@ var interBold []byte
 var interSemiBold []byte
 
 const (
-	faceTable   = 0x2200
 	faceAscent  = 0.969
 	faceDescent = 0.242
 )
 
 type face struct {
-	f    *sfnt.Font
-	upm  fixed.Int26_6
-	adv  []float32
-	none float32
+	f *sfnt.Font
 }
 
-var faces = sync.OnceValue(func() [3]*face {
-	return [3]*face{loadFace(interRegular), loadFace(interSemiBold), loadFace(interBold)}
+var faces = sync.OnceValue(func() [2]*face {
+	return [2]*face{loadFace(interSemiBold), loadFace(interBold)}
 })
-
-func fontFace(bold bool) *face {
-	if bold {
-		return faces()[2]
-	}
-	return faces()[0]
-}
 
 func loadFace(b []byte) *face {
 	f, err := sfnt.Parse(b)
 	if err != nil {
 		panic(err)
 	}
-	var buf sfnt.Buffer
-	fc := &face{f: f, upm: fixed.Int26_6(f.UnitsPerEm()) << 6, adv: make([]float32, faceTable)}
-	em := func(i sfnt.GlyphIndex) float32 {
-		a, _ := f.GlyphAdvance(&buf, i, fc.upm, font.HintingNone)
-		return float32(a) / float32(fc.upm)
-	}
-	fc.none = em(0)
-	for r := range rune(faceTable) {
-		fc.adv[r] = fc.none
-		if i, _ := f.GlyphIndex(&buf, r); i != 0 {
-			fc.adv[r] = em(i)
-		}
-	}
-	return fc
-}
-
-func (fc *face) advance(r rune) float64 {
-	if r >= 0 && r < faceTable {
-		return float64(fc.adv[r])
-	}
-	return float64(fc.none)
+	return &face{f: f}
 }
 
 func (fc *face) check(s string) error {

@@ -21,6 +21,18 @@ type Map struct {
 
 func NewMap() *Map { return &Map{ID: -1} }
 
+func newMapCap(n int) *Map {
+	if n <= 0 {
+		return NewMap()
+	}
+	return &Map{
+		Keys:  make([]string, 0, n),
+		Vals:  make([]any, 0, n),
+		Lines: make([]int, 0, n),
+		ID:    -1,
+	}
+}
+
 func (m *Map) Len() int { return len(m.Keys) }
 
 func (m *Map) Find(key string) int {
@@ -132,6 +144,7 @@ func Parse(file string, src []byte, firstLine int) (*Map, error) {
 		return nil, &Error{file, firstLine, "byte order mark is not allowed"}
 	}
 	p.raw = strings.Split(text, "\n")
+	p.lines = make([]line, 0, len(p.raw))
 	for i, r := range p.raw {
 		r = strings.TrimSuffix(r, "\r")
 		p.raw[i] = r
@@ -151,9 +164,8 @@ func Parse(file string, src []byte, firstLine int) (*Map, error) {
 		}
 		p.lines = append(p.lines, line{indent, trimmed, n})
 	}
-	root := NewMap()
 	if len(p.lines) == 0 {
-		return root, nil
+		return NewMap(), nil
 	}
 	if strings.HasPrefix(p.lines[0].text, "#") {
 		return nil, p.err(p.lines[0], "comments are not allowed")
@@ -189,7 +201,7 @@ func (p *parser) parseBlock(indent int) (any, error) {
 }
 
 func (p *parser) parseMap(indent int) (*Map, error) {
-	m := NewMap()
+	m := newMapCap(min(len(p.lines)-p.pos, 8))
 	for p.pos < len(p.lines) {
 		l := p.lines[p.pos]
 		if strings.HasPrefix(l.text, "#") {
@@ -493,8 +505,8 @@ func isCanonicalFloat(s string) bool {
 	if !isCanonicalInt(s[:i]) {
 		return false
 	}
-	for _, c := range []byte(s[i+1:]) {
-		if c < '0' || c > '9' {
+	for j := i + 1; j < len(s); j++ {
+		if s[j] < '0' || s[j] > '9' {
 			return false
 		}
 	}
@@ -579,7 +591,13 @@ func (p *parser) unquote(l line, s string) (string, error) {
 		case 'r':
 			b.WriteByte('\r')
 		case 'u', 'U', 'x':
-			n := map[byte]int{'u': 4, 'U': 8, 'x': 2}[body[i]]
+			n := 4
+			switch body[i] {
+			case 'U':
+				n = 8
+			case 'x':
+				n = 2
+			}
 			if i+1+n > len(body) {
 				return "", p.err(l, "short escape sequence")
 			}
@@ -610,8 +628,11 @@ func SplitFrontMatter(src []byte) (fm, body []byte, ok bool) {
 		for j < len(s) && s[j] != '\n' {
 			j++
 		}
-		ln := strings.TrimRight(string(s[i:j]), "\r")
-		if ln == "---" {
+		endLine := j
+		for endLine > i && s[endLine-1] == '\r' {
+			endLine--
+		}
+		if endLine-i == 3 && s[i] == '-' && s[i+1] == '-' && s[i+2] == '-' {
 			end := j
 			if end < len(s) {
 				end++

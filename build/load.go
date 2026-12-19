@@ -45,8 +45,6 @@ type Project struct {
 	tpl          *templates
 	errs         *errorList
 	renderErrs   atomic.Int32
-	files        map[string]fileInfo
-	contentFiles []string
 	configHash   uint64
 	mapRoots     []*yamlite.Map
 	staticStamps []string
@@ -87,13 +85,8 @@ func (p *Project) readKey(x uint64) string {
 	return rk.keys[uint32(x)]
 }
 
-type fileInfo struct {
-	size  int64
-	mtime int64
-	hash  uint64
-}
-
 var segmentRE = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
+var i18nKeyRE = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 
 func readYAML(p *Project, rel string) (*yamlite.Map, error) {
 	b, err := os.ReadFile(filepath.Join(p.Root, rel))
@@ -372,7 +365,7 @@ func (p *Project) loadI18n() error {
 			if !ok {
 				return fmt.Errorf("%s:%d: translation %q must be a string", rel, m.Lines[i], k)
 			}
-			if !regexp.MustCompile(`^[a-z][a-z0-9_]*$`).MatchString(k) {
+			if !i18nKeyRE.MatchString(k) {
 				return fmt.Errorf("%s:%d: translation key %q must be snake_case", rel, m.Lines[i], k)
 			}
 			t[k] = s
@@ -681,9 +674,6 @@ func (p *Project) loadContent() error {
 		}
 		for _, pg := range s.Pages {
 			sortPages(pg.Children)
-			if pg.Kind == "section" || pg.Kind == "home" {
-				s.sections = append(s.sections, pg)
-			}
 		}
 		var settle func(pg *Page) (time.Time, time.Time)
 		settle = func(pg *Page) (time.Time, time.Time) {
@@ -915,11 +905,14 @@ func (p *Project) parsePage(r *rawPage) (*Page, error) {
 	}
 	pg.Params = params
 	pg.toolParams = tool
-	slices.SortFunc(r.res, func(a, b resFile) int { return strings.Compare(a.name, b.name) })
-	for _, rf := range r.res {
-		name := rf.name
-		res := &Resource{Name: name, page: pg, src: path.Join(path.Dir(r.file), name), RelPermalink: pg.RelPermalink + name, MediaType: mediaType(name), stamp: rf.stamp}
-		pg.Resources = append(pg.Resources, res)
+	if len(r.res) > 0 {
+		slices.SortFunc(r.res, func(a, b resFile) int { return strings.Compare(a.name, b.name) })
+		pg.Resources = make([]*Resource, len(r.res))
+		dirPrefix := path.Dir(r.file) + "/"
+		for i, rf := range r.res {
+			name := rf.name
+			pg.Resources[i] = &Resource{Name: name, page: pg, src: dirPrefix + name, RelPermalink: pg.RelPermalink + name, MediaType: mediaType(name), stamp: rf.stamp}
+		}
 	}
 	return pg, nil
 }

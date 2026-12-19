@@ -148,6 +148,14 @@ func TestFrontMatter(t *testing.T) {
 	if !ok || string(fm) != "title: x\n" || string(body) != "# Hi\n" {
 		t.Fatalf("%q %q %v", fm, body, ok)
 	}
+	fm, body, ok = SplitFrontMatter([]byte("---\r\ntitle: x\r\n---\r\n# Hi\r\n"))
+	if !ok || string(fm) != "title: x\r\n" || string(body) != "# Hi\r\n" {
+		t.Fatalf("crlf: %q %q %v", fm, body, ok)
+	}
+	fm, body, ok = SplitFrontMatter([]byte("---\ntitle: x\n---"))
+	if !ok || string(fm) != "title: x\n" || string(body) != "" {
+		t.Fatalf("eof: %q %q %v", fm, body, ok)
+	}
 }
 
 func TestReadTracking(t *testing.T) {
