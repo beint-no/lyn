@@ -88,6 +88,7 @@ type Resource struct {
 	Integrity    string
 	MediaType    string
 	src          string
+	raw          []byte
 	data         []byte
 	page         *Page
 	asset        bool

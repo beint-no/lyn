@@ -27,7 +27,6 @@ type Scan struct {
 	Desc       string
 	NoIndex    bool
 	Errs       []ScanErr
-	Imgs       int
 	H1         int
 	H1Off      int
 	Canon      []string
@@ -478,7 +477,6 @@ func scanHTML(b []byte) Scan {
 				errf(at, []string{"<html"}, "<html> has no lang attribute; set it to the page language so browsers and screen readers use the right rules")
 			}
 		case "img":
-			s.Imgs++
 			if !hasAlt {
 				errf(at, []string{"<img"}, "<img> without alt attribute; describe the image, or alt=\"\" if it is decorative")
 			}

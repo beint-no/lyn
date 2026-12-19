@@ -39,8 +39,8 @@ func (p *Project) check(old, ns *State, files map[string]bool) {
 		if strings.HasSuffix(a.Name, ".js") {
 			jsText.Write(a.data)
 			jsText.WriteByte('\n')
-			if src, err := os.ReadFile(filepath.Join(p.Root, a.src)); err == nil {
-				scripts["assets/"+a.Name] = src
+			if a.raw != nil {
+				scripts["assets/"+a.Name] = a.raw
 			}
 		}
 	}
@@ -55,9 +55,8 @@ func (p *Project) check(old, ns *State, files map[string]bool) {
 	p.checkStaticScripts(scripts)
 	p.checkDates()
 	redirects.chains(p.errs.add)
-	for _, f := range p.workerScripts() {
-		b, _ := os.ReadFile(f)
-		jsText.Write(b)
+	for _, s := range p.workerScripts() {
+		jsText.Write(s.data)
 		jsText.WriteByte('\n')
 	}
 	jsWords := map[string]bool{}
@@ -240,66 +239,67 @@ func (p *Project) check(old, ns *State, files map[string]bool) {
 	if indexable > maxSitemapURLs {
 		e.add("site.yml: %d indexable pages, but a sitemap holds at most %d URLs; search engines reject sitemap.xml", indexable, maxSitemapURLs)
 	}
-	type linkJob struct {
-		r     *OutRecord
-		url   string
-		where at
-	}
 	siblingURLs := p.siblingURLs()
-	jobs := make(chan linkJob, 64)
+	n := runtime.GOMAXPROCS(0)
 	var wg sync.WaitGroup
-	linkedParts := make([]map[string]bool, runtime.GOMAXPROCS(0))
-	navigationParts := make([]map[string][]string, len(linkedParts))
-	for w := range linkedParts {
+	linkedParts := make([]map[string]bool, n)
+	navigationParts := make([]map[string][]string, n)
+	for w := range n {
 		local := map[string]bool{}
 		navigation := map[string][]string{}
 		linkedParts[w] = local
 		navigationParts[w] = navigation
 		wg.Go(func() {
-			for j := range jobs {
+			for idx := w; idx < len(outKeys); idx += n {
+				out := outKeys[idx]
+				r := records[out]
+				u := outURLs[out]
+				where := at{out: out}
 				var ids map[string]bool
 				var nav []string
-				for i, l := range j.r.Scan.Links {
+				for i, l := range r.Scan.Links {
 					if msg := externalLinkProblem(l); msg != "" {
-						p.report(j.where, findLink, l, "%s", msg)
+						p.report(where, findLink, l, "%s", msg)
 						continue
 					}
-					if p.checkSibling(l, j.where, siblingURLs) {
+					if p.checkSibling(l, where, siblingURLs) {
 						continue
 					}
-					target, frag, ok := p.internalTarget(j.url, l, j.where)
+					target, frag, ok := p.internalTarget(u, l, where)
 					if !ok {
 						continue
 					}
 					if target == "" {
 						if frag != "" {
-							if ids == nil {
-								ids = make(map[string]bool, len(j.r.Scan.IDs))
-								for _, id := range j.r.Scan.IDs {
-									ids[id] = true
+							if len(r.Scan.IDs) <= 16 {
+								if !slices.Contains(r.Scan.IDs, frag) {
+									p.report(where, findLink, l, "link to #%s, but this page has no element with that id%s", frag, suggest(frag, r.Scan.IDs))
 								}
-							}
-							if !ids[frag] {
-								p.report(j.where, findLink, l, "link to #%s, but this page has no element with that id%s", frag, suggest(frag, j.r.Scan.IDs))
+							} else {
+								if ids == nil {
+									ids = make(map[string]bool, len(r.Scan.IDs))
+									for _, id := range r.Scan.IDs {
+										ids[id] = true
+									}
+								}
+								if !ids[frag] {
+									p.report(where, findLink, l, "link to #%s, but this page has no element with that id%s", frag, suggest(frag, r.Scan.IDs))
+								}
 							}
 						}
 						continue
 					}
-					p.checkTarget(j.where, l, target, frag, files, urlFiles, urlRecords, redirects, local)
-					if !j.r.Scan.NoIndex && j.r.Scan.isAnchor(i) && target != j.url {
+					p.checkTarget(where, l, target, frag, files, urlFiles, urlRecords, redirects, local)
+					if !r.Scan.NoIndex && r.Scan.isAnchor(i) && target != u {
 						nav = append(nav, target)
 					}
 				}
 				if len(nav) > 0 {
-					navigation[j.url] = nav
+					navigation[u] = nav
 				}
 			}
 		})
 	}
-	for _, out := range outKeys {
-		jobs <- linkJob{records[out], outURLs[out], at{out: out}}
-	}
-	close(jobs)
 	wg.Wait()
 	for _, part := range linkedParts {
 		for k := range part {
@@ -418,8 +418,8 @@ func (p *Project) check(old, ns *State, files map[string]bool) {
 	css := newCSSInfo()
 	for _, a := range p.assets {
 		if strings.HasSuffix(a.Name, ".css") && a.data != nil {
-			src, err := os.ReadFile(filepath.Join(p.Root, a.src))
-			if err != nil {
+			src := a.raw
+			if src == nil {
 				src = a.data
 			}
 			if err := css.analyze("assets/"+a.Name, src); err != nil {
@@ -893,7 +893,16 @@ func (p *Project) loadRedirects(files map[string]bool) *redirectSet {
 
 var importRE = regexp.MustCompile(`(?m)(?:import|export)\s[^;'"]*?from\s*["'](\.{1,2}/[^"']+)["']|import\s*\(\s*["'](\.{1,2}/[^"']+)["']`)
 
-func (p *Project) workerScripts() []string {
+type workerScript struct {
+	path string
+	data []byte
+}
+
+func (p *Project) workerScripts() []workerScript {
+	if p.workerJSLoaded {
+		return p.workerJS
+	}
+	p.workerJSLoaded = true
 	seen := map[string]bool{}
 	var queue []string
 	entries, _ := os.ReadDir(p.Root)
@@ -902,7 +911,7 @@ func (p *Project) workerScripts() []string {
 			queue = append(queue, filepath.Join(p.Root, e.Name()))
 		}
 	}
-	var out []string
+	var out []workerScript
 	for len(queue) > 0 {
 		f := queue[0]
 		queue = queue[1:]
@@ -914,7 +923,7 @@ func (p *Project) workerScripts() []string {
 		if err != nil {
 			continue
 		}
-		out = append(out, f)
+		out = append(out, workerScript{f, b})
 		for _, m := range importRE.FindAllStringSubmatch(string(b), -1) {
 			rel := m[1] + m[2]
 			if strings.HasSuffix(rel, ".js") || strings.HasSuffix(rel, ".mjs") {
@@ -922,6 +931,7 @@ func (p *Project) workerScripts() []string {
 			}
 		}
 	}
+	p.workerJS = out
 	return out
 }
 
@@ -966,16 +976,13 @@ func (p *Project) repoSites() map[string]string {
 				return
 			}
 		}
-		if depth == 0 {
+		if depth == 0 || dir == p.Root {
 			return
 		}
 		list, _ := os.ReadDir(dir)
 		for _, e := range list {
 			n := e.Name()
 			if !e.IsDir() || strings.HasPrefix(n, ".") || n == "public" || n == "node_modules" {
-				continue
-			}
-			if dir == p.Root {
 				continue
 			}
 			walk(filepath.Join(dir, n), depth-1)

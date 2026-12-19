@@ -165,6 +165,7 @@ func (p *Project) processAsset(res *Resource) {
 	}
 	ext := path.Ext(res.Name)
 	base := strings.TrimSuffix(res.Name, ext)
+	res.raw = src
 	res.data = src
 	if ext == ".css" || ext == ".js" {
 		mt := "text/css"

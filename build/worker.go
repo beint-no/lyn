@@ -2,7 +2,10 @@ package build
 
 import (
 	"bytes"
+	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -57,21 +60,81 @@ console.log(JSON.stringify({
 
 const workerFile = "cloudflare.config.ts"
 
+var workerDynamicRE = regexp.MustCompile(`(?m)^\s*import\s*["']\.{1,2}/|\bfrom\s*["']\.{1,2}/|\b(?:import|require)\s*\(|\bprocess\.|["']node:`)
+
+func workerCacheable(files ...[]byte) bool {
+	for _, b := range files {
+		if len(b) > 0 && workerDynamicRE.Match(b) {
+			return false
+		}
+	}
+	return true
+}
+
+func workerCacheKey(cf, wr []byte, hasWr bool) string {
+	buf := make([]byte, 0, len(cfConfigScript)+len(cf)+len(wr)+32)
+	buf = binary.AppendUvarint(buf, uint64(len(cfConfigScript)))
+	buf = append(buf, cfConfigScript...)
+	buf = binary.AppendUvarint(buf, uint64(len(cf)))
+	buf = append(buf, cf...)
+	if hasWr {
+		buf = append(buf, 1)
+		buf = binary.AppendUvarint(buf, uint64(len(wr)))
+		buf = append(buf, wr...)
+	} else {
+		buf = append(buf, 0)
+	}
+	sum := sum128(buf)
+	return "worker:" + hex.EncodeToString(sum[:])
+}
+
 func (p *Project) workerConfig() (cfg workerSettings, ok bool) {
 	if _, err := os.Stat(filepath.Join(p.Root, "wrangler.jsonc")); err == nil {
 		p.errs.add("wrangler.jsonc: lyn checks the Worker in %s; run npx cf migrate and delete wrangler.jsonc", workerFile)
 		return cfg, false
 	}
-	if _, err := os.Stat(filepath.Join(p.Root, workerFile)); err != nil {
+	cf, err := os.ReadFile(filepath.Join(p.Root, workerFile))
+	if err != nil {
 		return cfg, false
 	}
-	cmd := exec.Command("node", "--input-type=module", "--disable-warning=ExperimentalWarning", "-e", cfConfigScript)
-	cmd.Dir = p.Root
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	out, err := cmd.Output()
+	wr, wrErr := os.ReadFile(filepath.Join(p.Root, "wrangler.config.ts"))
+	hasWr := wrErr == nil
+	eval := func() ([]byte, error) {
+		cmd := exec.Command("node", "--input-type=module", "--disable-warning=ExperimentalWarning", "-e", cfConfigScript)
+		cmd.Dir = p.Root
+		var stderr bytes.Buffer
+		cmd.Stderr = &stderr
+		out, err := cmd.Output()
+		if err != nil {
+			return nil, fmt.Errorf("could not evaluate it with node (install Node.js and the site's npm dependencies): %v\n%s", err, strings.TrimSpace(stderr.String()))
+		}
+		var check workerSettings
+		if err := json.Unmarshal(out, &check); err != nil {
+			return nil, fmt.Errorf("unexpected evaluation output: %v", err)
+		}
+		return out, nil
+	}
+	var out []byte
+	if p.cache != nil && workerCacheable(cf, wr) {
+		key := workerCacheKey(cf, wr, hasWr)
+		if p.cache.workerKey == key && (p.cache.scan == nil || p.cache.scan.partial) {
+			out = p.cache.workerOut
+		} else {
+			compute := eval
+			if p.cache.workerKey == key {
+				cached := p.cache.workerOut
+				compute = func() ([]byte, error) { return cached, nil }
+			}
+			out, err = p.cache.scan.derived(key, compute)
+			if err == nil {
+				p.cache.workerKey, p.cache.workerOut = key, out
+			}
+		}
+	} else {
+		out, err = eval()
+	}
 	if err != nil {
-		p.errs.add("%s: could not evaluate it with node (install Node.js and the site's npm dependencies): %v\n%s", workerFile, err, strings.TrimSpace(stderr.String()))
+		p.errs.add("%s: %v", workerFile, err)
 		return cfg, false
 	}
 	if err := json.Unmarshal(out, &cfg); err != nil {
@@ -108,9 +171,8 @@ func (p *Project) checkWorker() {
 		p.errs.add("%s: no route for %s, the baseURL host in site.yml; add it to domains", file, host)
 	}
 	needed := slices.Clone(p.endpoints)
-	for _, f := range p.workerScripts() {
-		b, _ := os.ReadFile(f)
-		for _, m := range workerRouteRE.FindAllSubmatch(b, -1) {
+	for _, s := range p.workerScripts() {
+		for _, m := range workerRouteRE.FindAllSubmatch(s.data, -1) {
 			needed = append(needed, string(m[1])+string(m[2]))
 		}
 	}

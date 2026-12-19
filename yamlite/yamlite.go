@@ -80,6 +80,51 @@ func (m *Map) WasRead(i int) bool { return m.read != nil && m.read[i].Load() }
 
 func (m *Map) Track() { m.read = make([]atomic.Bool, len(m.Keys)) }
 
+func (m *Map) Clone() *Map {
+	if len(m.Keys) == 0 {
+		return NewMap()
+	}
+	vals := m.Vals
+	cloned := false
+	for i, v := range m.Vals {
+		if cv, changed := cloneVal(v); changed {
+			if !cloned {
+				vals = make([]any, len(m.Vals))
+				copy(vals[:i], m.Vals[:i])
+				cloned = true
+			}
+			vals[i] = cv
+		} else if cloned {
+			vals[i] = v
+		}
+	}
+	return &Map{Keys: m.Keys, Vals: vals, Lines: m.Lines, ID: -1, index: m.index}
+}
+
+func cloneVal(v any) (any, bool) {
+	switch t := v.(type) {
+	case *Map:
+		return t.Clone(), true
+	case []any:
+		var out []any
+		for i, c := range t {
+			if cc, changed := cloneVal(c); changed {
+				if out == nil {
+					out = make([]any, len(t))
+					copy(out[:i], t[:i])
+				}
+				out[i] = cc
+			} else if out != nil {
+				out[i] = c
+			}
+		}
+		if out != nil {
+			return out, true
+		}
+	}
+	return v, false
+}
+
 func (m *Map) Set(key string, v any, line int) bool {
 	if m.Find(key) >= 0 {
 		return false
