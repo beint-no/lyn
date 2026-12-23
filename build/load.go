@@ -478,11 +478,9 @@ type langScan struct {
 }
 
 type ContentCache struct {
-	scans     map[string]*langScan
-	prevScan  *scanCache
-	scan      *scanState
-	workerKey string
-	workerOut []byte
+	scans    map[string]*langScan
+	prevScan *scanCache
+	scan     *scanState
 }
 
 func (p *Project) scanLang(l *Language, base string, ss *scanState) (*langScan, error) {
