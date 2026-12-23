@@ -93,7 +93,7 @@ below the nearest `.git`, matched by `baseURL`) are checked against that site's
 pages, bundle files, static files, generated files, endpoints and redirects at build
 time, with no configuration; `www.` links to them fail too. `externalHosts` lists
 every other host the pages load from or post to (scripts, stylesheets, images,
-frames, media, preloads, form targets and CSS `url()`); loading from a host that is
+frames, media, preloads, form targets, CSS `url()` and `@import`); loading from a host that is
 not listed fails, as does a listed host nothing uses. Plain links need no entry.
 
 Front matter keys: `title` and `description` (required), `seoTitle`,
@@ -197,7 +197,7 @@ canonical link or `og:url` that is not the page's own URL, a canonical link on
 the 404 page, and `hreflang` alternates on this domain that are not the page or
 one of its translations (or that leave out the page itself).
 
-HTML: unbalanced tags, duplicate ids, missing or duplicate `<title>`, missing
+HTML: unbalanced tags, self-closed elements that HTML leaves open (`<div/>`), duplicate ids, missing or duplicate `<title>`, missing
 or duplicate meta description on indexable pages, a `<title>` outside 10 to 90
 characters or a meta description outside 50 to 200 on indexable pages, indexable pages without
 exactly one `<h1>`, `noindex` pages without the robots meta, `<img>` without
@@ -243,8 +243,8 @@ a visible `&nbsp;`, unrendered Markdown (table rows, `[^1]` footnotes,
 `aria-label` and description meta tags.
 
 Files: SVG files in `static/`, bundles and `assets/` must be well-formed XML
-(balanced tags, quoted attributes, escaped `&` and `<`) with an `<svg>` root
-that has a `viewBox`, and no `<script>`, event handlers or external
+(balanced tags, quoted and unique attributes, escaped `&` and `<`) with an `<svg>` root
+that has a `viewBox`, in `static/` with `xmlns` and every used prefix declared, and no `<script>`, event handlers or external
 references. Scripts in `static/` must parse. CSS must use known properties,
 descriptors, at-rules and pseudo-classes and valid keywords for common
 properties (`display: blokc` fails with a suggestion), and must not declare the
@@ -254,7 +254,7 @@ JS files over 150 KB (after minification for `assets/`) fail. `static/_headers` 
 `Name: value` lines and must match at least one built file. More than 50,000 indexable
 pages (the sitemap limit) fail. Translations must
 use the same format verbs in every language, and `T` must pass a value exactly
-when the translation has one.
+when the translation has one, of a type the verb can format.
 
 Dead code: CSS classes nothing renders, classes with no CSS rule, CSS `#id`
 selectors and script `getElementById`/`querySelector("#id")` lookups for ids
@@ -356,8 +356,8 @@ host, title, summary or favicon changes.
 ## Incremental builds
 
 Every rendered page records exactly what it read: other pages' metadata or
-bodies, section listings, path lookups, translations, map keys, assets and
-template files (including reads inside memoized partials). The next build
+bodies, section listings, path lookups, translations, map keys, data files, assets,
+static image sizes and template files (including reads inside memoized partials). The next build
 hashes inputs, re-renders only pages whose recorded inputs changed, rewrites
 only changed files and re-runs all site-wide checks on the stored records, so
 an incremental build reports exactly the errors a cold build would.

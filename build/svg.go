@@ -5,13 +5,16 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
-func checkSVG(b []byte) (int, string) {
+func checkSVG(b []byte, standalone bool) (int, string) {
 	var stack []string
 	roots := 0
 	anyEntity := false
+	prefixes := map[string]bool{"xml": true, "xmlns": true}
+	var names []string
 	at := func(i int) int { return 1 + bytes.Count(b[:min(i, len(b))], []byte("\n")) }
 	entity := func(s []byte, i int) bool {
 		end := bytes.IndexByte(s[i:], ';')
@@ -71,6 +74,9 @@ func checkSVG(b []byte) (int, string) {
 			end := bytes.Index(rest, []byte("-->"))
 			if end < 0 {
 				return at(i), "comment is never closed"
+			}
+			if end < 4 || bytes.Contains(rest[4:end+1], []byte("--")) {
+				return at(i), "comment contains --, which XML does not allow"
 			}
 			i += end + 3
 			textStart = i
@@ -143,6 +149,7 @@ func checkSVG(b []byte) (int, string) {
 		}
 		p := n
 		hasViewBox := false
+		names = append(names[:0], name)
 		self := false
 		for {
 			s := p
@@ -172,6 +179,13 @@ func checkSVG(b []byte) (int, string) {
 				return at(p), fmt.Sprintf("invalid character %q in <%s>", b[p], name)
 			}
 			attrName := string(b[a:p])
+			if slices.Contains(names[1:], attrName) {
+				return at(a), fmt.Sprintf("<%s> has the attribute %s twice; keep one", name, attrName)
+			}
+			names = append(names, attrName)
+			if prefix, ok := strings.CutPrefix(attrName, "xmlns:"); ok {
+				prefixes[prefix] = true
+			}
 			for p < len(b) && isSpace(b[p]) {
 				p++
 			}
@@ -208,13 +222,20 @@ func checkSVG(b []byte) (int, string) {
 			case hasPrefixFold(attrName, "on"):
 				return at(a), fmt.Sprintf("event handler %s is not allowed in SVG files", attrName)
 			case attrName == "viewBox":
-				hasViewBox = len(bytes.Fields(val)) == 4 || len(bytes.Split(val, []byte(","))) == 4
+				hasViewBox = len(bytes.FieldsFunc(val, func(r rune) bool { return r == ',' || r <= ' ' })) == 4
 			case (attrName == "href" || strings.HasSuffix(attrName, ":href")) && external(string(val)):
 				return at(a), fmt.Sprintf("external reference %s; SVG files must be self-contained", val)
 			case externalCSS(val):
 				return at(a), "external reference in a style; SVG files must be self-contained"
 			}
 			p += end + 2
+		}
+		if standalone && !anyEntity {
+			for _, n := range names {
+				if prefix, _, ok := strings.Cut(n, ":"); ok && !prefixes[prefix] {
+					return at(i), fmt.Sprintf("%s uses the undeclared prefix %s, so browsers do not show the file; declare xmlns:%s or remove it", n, prefix, prefix)
+				}
+			}
 		}
 		if len(stack) == 0 {
 			roots++
@@ -223,6 +244,9 @@ func checkSVG(b []byte) (int, string) {
 			}
 			if local != "svg" {
 				return at(i), fmt.Sprintf("root element is <%s>, not <svg>", name)
+			}
+			if standalone && !anyEntity && name == "svg" && !slices.Contains(names, "xmlns") {
+				return at(i), `<svg> has no xmlns, so browsers do not show the file; add xmlns="http://www.w3.org/2000/svg"`
 			}
 			if !hasViewBox {
 				return at(i), `<svg> has no viewBox, so it cannot scale; add viewBox="0 0 <width> <height>"`
@@ -263,7 +287,7 @@ func svgSource(file string) string {
 
 func (p *Project) svgChecked(file string, b []byte) {
 	res := ""
-	if line, msg := checkSVG(b); msg != "" {
+	if line, msg := checkSVG(b, strings.HasPrefix(file, "static/")); msg != "" {
 		res = fmt.Sprintf("%s:%d: %s", file, line, msg)
 	}
 	p.svgMu.Lock()

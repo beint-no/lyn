@@ -37,6 +37,7 @@ func TestIconFailures(t *testing.T) {
 		{"text", "static/favicon.svg", `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" fill="#fff"/><text>A</text></svg>`, "<text> is not supported in icons"},
 		{"not square", "static/favicon.svg", `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 32"><rect width="64" height="32" fill="#fff"/></svg>`, "must be a square"},
 		{"bad path", "static/favicon.svg", `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><path d="M1 2 L3"/></svg>`, "command L needs 2 numbers"},
+		{"percent size", "static/favicon.svg", `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="100%" height="64" fill="#f00"/><circle cx="32" cy="32" r="8"/></svg>`, `<rect>: width="100%" is not a number`},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

@@ -184,8 +184,15 @@ func parseIcon(src []byte) (*svgIcon, error) {
 					return nil, fmt.Errorf("<%s>: attribute %s is not supported in icons", t.Name.Local, k)
 				}
 			}
+			var numErr error
 			num := func(k string) float64 {
-				f, _ := strconv.ParseFloat(strings.TrimSuffix(attr[k], "px"), 64)
+				if attr[k] == "" {
+					return 0
+				}
+				f, err := strconv.ParseFloat(strings.TrimSuffix(attr[k], "px"), 64)
+				if err != nil {
+					numErr = fmt.Errorf("<%s>: %s=%q is not a number", t.Name.Local, k, attr[k])
+				}
 				return f
 			}
 			var sh *iconShape
@@ -210,10 +217,12 @@ func parseIcon(src []byte) (*svgIcon, error) {
 					if err != nil {
 						return nil, fmt.Errorf("<stop>: %v", err)
 					}
-					off := num("offset")
+					var off float64
 					if before, ok := strings.CutSuffix(attr["offset"], "%"); ok {
-						f, _ := strconv.ParseFloat(before, 64)
-						off = f / 100
+						attr["offset"] = before
+						off = num("offset") / 100
+					} else {
+						off = num("offset")
 					}
 					cur.stops = append(cur.stops, gradStop{off, c})
 				}
@@ -266,6 +275,9 @@ func parseIcon(src []byte) (*svgIcon, error) {
 				sh = &iconShape{subs: subs, shut: shut}
 			default:
 				return nil, fmt.Errorf("<%s> is not supported in icons; use rect, circle, path, g and linearGradient", t.Name.Local)
+			}
+			if numErr != nil {
+				return nil, numErr
 			}
 			if sh != nil {
 				sh.st, sh.m = st, m

@@ -198,6 +198,35 @@ func TestAccepts(t *testing.T) {
 		{"headers rules", func(t *testing.T, d string) {
 			write(t, d, "static/_headers", "/*\n  Strict-Transport-Security: max-age=31536000\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: strict-origin-when-cross-origin\n  X-Frame-Options: DENY\n  Permissions-Policy: camera=(), microphone=(), geolocation=()\n  ! X-Robots-Tag\n\n/guider/:slug/\n  X-Frame-Options: DENY\nhttps://example.no/om/\n  X-Frame-Options: DENY\n")
 		}},
+		{"valid html 2026 forms and media", func(t *testing.T, d string) {
+			edit(t, d, "layouts/base.html", `<link rel="icon" href="/favicon.svg">`, `<link rel="icon" sizes="any" href="/favicon.svg"><link rel="preload" as="image" imagesrcset="/favicon.svg 64w" imagesizes="100vw">`)
+			edit(t, d, "site.yml", "pageParams:", "externalHosts: [img.example.com]\npageParams:")
+			edit(t, d, "layouts/about.html", "<h1>", `<details><summary><h2>Q</h2></summary><p>A</p></details><fieldset><legend><h3>L</h3></legend></fieldset><p><select title="x"><option>a</option><hr><option>b</option></select></p><select title="y"><button><selectedcontent></selectedcontent></button><option><div>a</div></option></select><ol start="-3" reversed headingoffset="1"><li>x</li></ol><table><tbody><tr><td rowspan="0">x</td></tr></tbody></table><video title="v" loading="lazy" controls width="1" height="1"></video><input type="checkbox" switch title="z"><a href="mailto:?subject=Tips&amp;body=x">Del</a><a href="https://xn--e1afmkfd.xn--p1ai/">x</a><h1>`)
+			edit(t, d, "layouts/about.html", "<h1>", `<img src="/favicon.svg" srcset="https://img.example.com/w=400,fit=cover/a.avif 400w, https://img.example.com/w=800,fit=cover/a.avif 800w" sizes="(min-width: 40em) calc(50vw - 10px), min(100svmin, 640px)" alt="" width="64" height="64"><img src="/favicon.svg" srcset="data:image/svg+xml;base64,AAAA 2x" alt="" width="64" height="64"><h1>`)
+		}},
+		{"valid css values and references", func(t *testing.T, d string) {
+			edit(t, d, "layouts/about.html", "<h1>", `<div class="promo"><p class="lim more" data-label="x">y</p></div><h1>`)
+			edit(t, d, "assets/site.css", "body {", "@property --hue { syntax: \"<number>\"; inherits: false; initial-value: 0; }\n@font-face { font-family: X; src: url(/favicon.svg); font-style: oblique 0deg 10deg; }\n@scope (.promo) to (.lim) { :scope { color: red; } }\n.more::before { content: attr(data-label); opacity: var(--hue); }\n.prose { --variant: x; --tone: y; display: -webkit-box; font-style: oblique 14deg; corner-top-shape: squircle; background: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'%3E%3Cpath fill='url(%23a)'/%3E%3C/svg%3E\"); &:heading { color: if(style(--tone: y): red; else: blue); } }\n@container style(--variant: x) { .prose { display: grid-lanes; } }\nbody {")
+		}},
+		{"placeholder redirect", func(t *testing.T, d string) {
+			write(t, d, "static/_redirects", "/blogg/:slug/ /guider/:slug/ 301\n")
+		}},
+		{"printf with a percent sign in its value", func(t *testing.T, d string) {
+			edit(t, d, "layouts/about.html", "<h1>", `<p>{{ printf "%s!" "50 %" }}</p><h1>`)
+		}},
+		{"asset name from a pipe", func(t *testing.T, d string) {
+			edit(t, d, "layouts/about.html", "<h1>", `{{ with "site.css" | asset }}<p>{{ .Name }}</p>{{ end }}<h1>`)
+		}},
+		{"repeated and numbered headings", func(t *testing.T, d string) {
+			edit(t, d, "content/nb/guider/lonn/index.md", "Lønn kjøres", "## Foo\n\n## Foo\n\n## Foo 1\n\nLønn kjøres")
+		}},
+		{"shortcode argument with >", func(t *testing.T, d string) {
+			edit(t, d, "content/nb/guider/lonn/index.md", "Lønn kjøres", "{{< tip title=\"a > b\" >}}hei{{< /tip >}}\n\nLønn kjøres")
+		}},
+		{"svg viewBox with mixed separators", func(t *testing.T, d string) {
+			write(t, d, "static/b.svg", `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0,0 64,64"><circle id="a" r="3"/><use xlink:href="#a"/></svg>`)
+			edit(t, d, "layouts/about.html", "<h1>", `<img src="/b.svg" alt="" width="64" height="64"><h1>`)
+		}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -978,6 +1007,67 @@ func TestFailures(t *testing.T) {
 		{"skipped heading level", func(t *testing.T, d string) {
 			edit(t, d, "content/nb/guider/lonn/index.md", "Lønn kjøres", "#### Detaljer\n\nLønn kjøres")
 		}, "lonn/index.md:8: <h4> follows <h1> and skips a heading level"},
+		{"script url inside pre", func(t *testing.T, d string) {
+			edit(t, d, "layouts/about.html", "<h1>", `{{ $u := "javascript:alert(1)" }}<pre><a href="{{ $u }}">x</a></pre><h1>`)
+		}, `unsafe URL "javascript:alert(1)"`},
+		{"self-closing div", func(t *testing.T, d string) {
+			edit(t, d, "layouts/about.html", "<h1>", `<div/><h1>`)
+		}, `<div/> does not close the element in HTML`},
+		{"broken formaction", func(t *testing.T, d string) {
+			edit(t, d, "layouts/about.html", "<h1>", `<form action="/submit"><button formaction="/borte/">x</button></form><h1>`)
+		}, `broken link /borte/`},
+		{"broken object", func(t *testing.T, d string) {
+			edit(t, d, "layouts/about.html", "<h1>", `<object data="/borte.svg"></object><h1>`)
+		}, `broken link /borte.svg`},
+		{"unlisted formaction host", func(t *testing.T, d string) {
+			edit(t, d, "layouts/about.html", "<h1>", `<form action="/submit"><button formaction="https://cdn.example.com/x">x</button></form><h1>`)
+		}, `loads from cdn.example.com`},
+		{"sizes parentheses", func(t *testing.T, d string) {
+			edit(t, d, "layouts/about.html", "<h1>", `<img src="/favicon.svg" srcset="/favicon.svg 64w" sizes="min(100vw, 640px" alt="" width="64" height="64"><h1>`)
+		}, `has unbalanced parentheses`},
+		{"empty srcset candidate", func(t *testing.T, d string) {
+			edit(t, d, "layouts/about.html", "<h1>", `<img src="/favicon.svg" srcset="/favicon.svg 1x,, /favicon.svg 2x" alt="" width="64" height="64"><h1>`)
+		}, `has an empty candidate`},
+		{"broken imagesrcset", func(t *testing.T, d string) {
+			edit(t, d, "layouts/base.html", `<link rel="icon"`, `<link rel="preload" as="image" imagesrcset="/borte.svg 64w" imagesizes="100vw"><link rel="icon"`)
+		}, "broken link /borte.svg"},
+		{"translation verb of another type", func(t *testing.T, d string) {
+			edit(t, d, "i18n/nb.yml", "%s", "%d")
+			edit(t, d, "i18n/en.yml", "%s", "%d")
+		}, `T "updated": bad format`},
+		{"pages reading each other's content", func(t *testing.T, d string) {
+			write(t, d, "layouts/shortcodes/tid.html", `{{ (site.GetPage (.Get 0)).ReadingTime }}`)
+			edit(t, d, "content/nb/guider/lonn/index.md", "Lønn kjøres", "{{< tid \"/guider/mva\" />}}\n\nLønn kjøres")
+			edit(t, d, "content/nb/guider/mva/index.md", "## Satser", "{{< tid \"/guider/lonn\" />}}\n\n## Satser")
+		}, "content/nb/guider/lonn/index.md and content/nb/guider/mva/index.md read each other's content"},
+		{"css http url", func(t *testing.T, d string) {
+			edit(t, d, "assets/site.css", "body {", `.prose { background: url(http://cdn.example.com/a.avif); } body {`)
+		}, `insecure url(http://cdn.example.com/a.avif)`},
+		{"css protocol-relative url", func(t *testing.T, d string) {
+			edit(t, d, "assets/site.css", "body {", `.prose { background: url(//cdn.example.com/a.avif); } body {`)
+		}, `protocol-relative url(//cdn.example.com/a.avif)`},
+		{"css string import", func(t *testing.T, d string) {
+			edit(t, d, "assets/site.css", "body {", `@import "borte.css"; body {`)
+		}, `url(borte.css) does not exist`},
+		{"css error after if()", func(t *testing.T, d string) {
+			edit(t, d, "assets/site.css", "body {", `.prose { color: if(media(print): black; else: red); colr: red; } body {`)
+		}, `unknown CSS property colr`},
+		{"svg duplicate attribute", func(t *testing.T, d string) {
+			write(t, d, "static/b.svg", `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle r="3" r="4"/></svg>`)
+			edit(t, d, "layouts/about.html", "<h1>", `<img src="/b.svg" alt="" width="64" height="64"><h1>`)
+		}, `<circle> has the attribute r twice`},
+		{"svg undeclared prefix", func(t *testing.T, d string) {
+			write(t, d, "static/b.svg", `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><use xlink:href="#a"/></svg>`)
+			edit(t, d, "layouts/about.html", "<h1>", `<img src="/b.svg" alt="" width="64" height="64"><h1>`)
+		}, `xlink:href uses the undeclared prefix xlink`},
+		{"svg without xmlns", func(t *testing.T, d string) {
+			write(t, d, "static/b.svg", `<svg viewBox="0 0 64 64"><circle r="3"/></svg>`)
+			edit(t, d, "layouts/about.html", "<h1>", `<img src="/b.svg" alt="" width="64" height="64"><h1>`)
+		}, `<svg> has no xmlns`},
+		{"svg comment", func(t *testing.T, d string) {
+			write(t, d, "static/b.svg", `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><!-- a -- b --></svg>`)
+			edit(t, d, "layouts/about.html", "<h1>", `<img src="/b.svg" alt="" width="64" height="64"><h1>`)
+		}, `comment contains --`},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -1043,6 +1133,33 @@ func extraPages(d string) []string {
 }
 
 var mutations = []mutation{
+	{"data list", func(t testing.TB, d string, r *rand.Rand, n int) {
+		path := "layouts/page.html"
+		raw, _ := os.ReadFile(filepath.Join(d, path))
+		if mark := `{{ len site.Data.list }}{{ with site.Data.late }}{{ index . 0 }}{{ end }}`; !strings.Contains(string(raw), mark) {
+			write(t, d, path, strings.Replace(string(raw), "<h1>", mark+"<h1>", 1))
+		}
+		write(t, d, "data/list.json", "["+strings.Repeat("1, ", r.IntN(3))+"1]")
+		if late := filepath.Join(d, "data/late.json"); r.IntN(2) == 0 && exists(late) {
+			if err := os.Remove(late); err != nil {
+				t.Fatal(err)
+			}
+			structural = true
+		} else {
+			write(t, d, "data/late.json", fmt.Sprintf("[%d]", n))
+		}
+	}},
+	{"partial in shortcode", func(t testing.TB, d string, r *rand.Rand, n int) {
+		write(t, d, "layouts/partials/inni.html", fmt.Sprintf("<em>%d</em>", n))
+		write(t, d, "layouts/shortcodes/tip.html", `<aside class="tip"><strong>{{ .Get "title" }}</strong>{{ .Inner }}{{ partial "inni" . }}</aside>`)
+	}},
+	{"static image size", func(t testing.TB, d string, r *rand.Rand, n int) {
+		write(t, d, "static/bilde.svg", fmt.Sprintf(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 %d"><circle r="3"/></svg>`, 10+n))
+		f := "content/nb/guider/lonn/index.md"
+		if b, _ := os.ReadFile(filepath.Join(d, f)); !strings.Contains(string(b), "/bilde.svg") {
+			write(t, d, f, string(b)+"\n![x](/bilde.svg)\n")
+		}
+	}},
 	{"toggle inline svg", func(t testing.TB, d string, r *rand.Rand, n int) {
 		write(t, d, "content/nb/guider/lonn/inline.svg", fixtureSVG)
 		path := "layouts/page.html"
@@ -1262,7 +1379,7 @@ func incrementalEqualsCold(t *testing.T, hinted bool, seed uint64) {
 		if errLines(incErr) != errLines(coldErr) {
 			t.Fatalf("step %d (%s): errors differ\nincremental: %v\ncold: %v", n, m.name, incErr, coldErr)
 		}
-		if coldErr != nil {
+		if !exists(filepath.Join(cold, "public")) {
 			continue
 		}
 		a, c := snapshot(t, filepath.Join(inc, "public")), snapshot(t, filepath.Join(cold, "public"))
@@ -1568,5 +1685,60 @@ func TestNegativeSliceAndShortcodeBounds(t *testing.T) {
 	}
 	if !bytes.Contains(b, []byte("2<h1>")) {
 		t.Fatalf("unexpected output:\n%s", b)
+	}
+}
+
+func TestEscapingFollowsContext(t *testing.T) {
+	d := site(t)
+	write(t, d, "layouts/partials/ctx.html", "{{ define \"x\" }}{{ .Title }}{{ end }}<p>{{ template \"x\" . }}</p><p title=\"{{ template \"x\" . }}\">y</p><pre><a title=\"{{ .Title }}\" href=\"/\">x</a><!-- c -->\n  z</pre>")
+	edit(t, d, "layouts/about.html", "<h1>", `{{ partial "ctx" . }}<h1>`)
+	edit(t, d, "content/nb/om/index.md", "title: Om oss", `title: "Om \"oss\" her"`)
+	if err := buildErr(d); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(filepath.Join(d, "public/om/index.html"))
+	want := "<p>Om \"oss\" her</p><p title=\"Om &#34;oss&#34; her\">y</p><pre><a title=\"Om &#34;oss&#34; her\" href=\"/\">x</a>\n  z</pre>"
+	if !strings.Contains(string(b), want) {
+		t.Errorf("missing %s in\n%s", want, b)
+	}
+}
+
+func TestPartialsTellAssetsApart(t *testing.T) {
+	d := site(t)
+	write(t, d, "assets/a.svg", fixtureSVG)
+	write(t, d, "assets/b.svg", fixtureSVG+"\n")
+	write(t, d, "layouts/partials/navn.html", "<p>{{ .Name }}</p>")
+	edit(t, d, "layouts/about.html", "<h1>", `{{ $a := asset "a.svg" }}{{ $b := asset "b.svg" }}{{ partial "navn" $a }}{{ partial "navn" $b }}{{ $a.Content }}{{ $b.Content }}<h1>`)
+	if err := buildErr(d); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(filepath.Join(d, "public/om/index.html"))
+	if !strings.Contains(string(b), "<p>a.svg</p>") || !strings.Contains(string(b), "<p>b.svg</p>") {
+		t.Errorf("partials mixed up two assets:\n%s", b)
+	}
+}
+
+func TestMinifiedAnglesKeepUnits(t *testing.T) {
+	d := site(t)
+	edit(t, d, "assets/site.css", ".footer {", ".footer { rotate: 0deg; font-style: oblique 0deg; transform: rotate(0deg);")
+	if err := buildErr(d); err != nil {
+		t.Fatal(err)
+	}
+	files, _ := filepath.Glob(filepath.Join(d, "public/_assets/*.css"))
+	b, _ := os.ReadFile(files[0])
+	if want := ".footer{rotate:0deg;font-style:oblique 0deg;transform:rotate(0);"; !strings.Contains(string(b), want) {
+		t.Errorf("missing %s in\n%s", want, b)
+	}
+}
+
+func TestMarkdownImageAlt(t *testing.T) {
+	d := site(t)
+	edit(t, d, "content/nb/guider/lonn/index.md", "Lønn kjøres", "![A &amp; B\nlinje \\* to](/favicon.svg)\n\nLønn kjøres")
+	if err := buildErr(d); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(filepath.Join(d, "public/guider/lonn/index.html"))
+	if want := `alt="A &amp; B linje * to"`; !strings.Contains(string(b), want) {
+		t.Errorf("missing %s in\n%s", want, b)
 	}
 }

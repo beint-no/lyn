@@ -30,13 +30,21 @@ type hctx struct {
 	attr    string
 	lastTag string
 	known   bool
+	pre     bool
+}
+
+func (c hctx) text() hstate {
+	if c.pre {
+		return sPre
+	}
+	return sText
 }
 
 func (c hctx) same(o hctx) bool {
 	if c.inTag() && o.inTag() {
-		return c.tag == o.tag
+		return c.tag == o.tag && c.pre == o.pre
 	}
-	return c.state == o.state && c.tag == o.tag && c.attr == o.attr
+	return c.pre == o.pre && c.state == o.state && c.tag == o.tag && c.attr == o.attr
 }
 
 func (c hctx) inTag() bool {
@@ -114,17 +122,12 @@ func processText(in []byte, c hctx, atStart bool) ([]byte, hctx, error) {
 				}
 				if k > j || (bytes.HasPrefix(in[i:], []byte("<!")) && !closing) {
 					name := strings.ToLower(string(in[j:k]))
-					if c.state == sPre && !(closing && name == c.tag) {
-						out = append(out, ch)
-						i++
-						continue
-					}
 					if name == "" {
 						name = "!doctype"
 						k = i + 2
 					}
 					out = append(out, in[i:k]...)
-					c = hctx{state: sTag, tag: name, closing: closing, lastTag: c.lastTag, known: c.known}
+					c = hctx{state: sTag, tag: name, closing: closing, lastTag: c.lastTag, known: c.known, pre: c.pre}
 					i = k
 					continue
 				}
@@ -193,7 +196,7 @@ func processText(in []byte, c hctx, atStart bool) ([]byte, hctx, error) {
 				continue
 			}
 			i += end + 3
-			c.state = sText
+			c.state = c.text()
 		case sTag, sAfterName:
 			switch {
 			case ch == '>':
@@ -203,10 +206,8 @@ func processText(in []byte, c hctx, atStart bool) ([]byte, hctx, error) {
 			case ch == '/' && i+1 < len(in) && in[i+1] == '>':
 				out = append(out, '/', '>')
 				i += 2
-				c = endTag(c)
-				if c.state != sText {
-					c.state = sText
-				}
+				c = hctx{lastTag: c.tag, known: true, pre: c.pre}
+				c.state = c.text()
 			case isSpace(ch):
 				j := i
 				for j < len(in) && isSpace(in[j]) {
@@ -287,7 +288,7 @@ func processText(in []byte, c hctx, atStart bool) ([]byte, hctx, error) {
 			}
 			out = append(out, in[i:i+end]...)
 			i += end
-			c.state = sText
+			c.state = c.text()
 		}
 	}
 	return out, c, nil
@@ -295,7 +296,8 @@ func processText(in []byte, c hctx, atStart bool) ([]byte, hctx, error) {
 
 func endTag(c hctx) hctx {
 	tag := c.tag
-	n := hctx{state: sText, lastTag: tag, known: true}
+	n := hctx{lastTag: tag, known: true, pre: tag == "pre" && !c.closing || tag != "pre" && c.pre}
+	n.state = n.text()
 	if c.closing || voidTags[tag] {
 		return n
 	}
@@ -304,8 +306,6 @@ func endTag(c hctx) hctx {
 		n.state, n.tag = sScript, tag
 	case "style":
 		n.state, n.tag = sStyle, tag
-	case "pre":
-		n.state, n.tag = sPre, tag
 	case "textarea", "title":
 		n.state, n.tag = sRaw, tag
 	}

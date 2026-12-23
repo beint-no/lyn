@@ -204,7 +204,7 @@ func Parse(file string, src []byte, firstLine int) (*Map, error) {
 		indent := len(r) - len(trimmed)
 		trimmed = strings.TrimRight(trimmed, " \t")
 		switch {
-		case trimmed == "---" || trimmed == "...":
+		case indent == 0 && (trimmed == "---" || trimmed == "..."):
 			return nil, &Error{file, n, "multiple documents are not allowed"}
 		}
 		p.lines = append(p.lines, line{indent, trimmed, n})
@@ -647,7 +647,7 @@ func (p *parser) unquote(l line, s string) (string, error) {
 				return "", p.err(l, "short escape sequence")
 			}
 			r, err := strconv.ParseUint(body[i+1:i+1+n], 16, 32)
-			if err != nil {
+			if err != nil || !utf8.ValidRune(rune(r)) {
 				return "", p.err(l, "invalid escape sequence")
 			}
 			b.WriteRune(rune(r))

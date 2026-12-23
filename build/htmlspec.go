@@ -135,7 +135,7 @@ func init() {
 	flag(eBlock, "address article aside blockquote details dialog div dl fieldset figcaption figure footer form header hgroup hr main menu nav ol p pre search section table ul h1 h2 h3 h4 h5 h6")
 	flag(ePhrasingOnly, "span b strong em i small label button h1 h2 h3 h4 h5 h6 p pre summary legend abbr cite code dfn kbd mark q s samp sub sup time u var output data bdi bdo")
 	flag(eTransparent, "a ins del map slot noscript object canvas audio video")
-	flag(eScope, "button table td th caption template object html")
+	flag(eScope, "button table td th caption select template object html")
 	flag(eInteractive, "a button select textarea details iframe embed input")
 	flag(eTextless, "ul ol menu dl table thead tbody tfoot tr colgroup select")
 	flag(eVoid, "area base br col embed hr img input link meta source track wbr")
@@ -167,14 +167,14 @@ func init() {
 		}
 	}
 	for a := range strings.FieldsSeq(`accesskey autocapitalize autocorrect autofocus class contenteditable dir draggable
-		drawable enterkeyhint exportparts focusgroup focusgroupstart hidden id inert inputmode is itemid itemprop itemref
+		drawable enterkeyhint exportparts focusgroup focusgroupstart headingoffset headingreset hidden id inert inputmode is itemid itemprop itemref
 		itemscope itemtype lang nonce part popover role slot spellcheck style tabindex title translate writingsuggestions
 		xml:lang xmlns`) {
 		attrInfos[attrID(a)].global = true
 	}
 	allow("a", "href target download ping rel hreflang type referrerpolicy")
 	allow("area", "alt coords shape href target download ping rel referrerpolicy")
-	allow("audio", "src crossorigin preload autoplay loop muted controls controlslist")
+	allow("audio", "src crossorigin preload autoplay loop muted controls controlslist loading")
 	allow("base", "href target")
 	allow("blockquote q", "cite")
 	allow("button", "command commandfor disabled form formaction formenctype formmethod formnovalidate formtarget name popovertarget popovertargetaction type value")
@@ -190,7 +190,7 @@ func init() {
 	allow("html", "manifest")
 	allow("iframe", "src srcdoc name sandbox allow allowfullscreen width height referrerpolicy loading")
 	allow("img", "alt src srcset sizes crossorigin usemap ismap width height referrerpolicy decoding loading fetchpriority")
-	allow("input", "accept alpha alt autocomplete checked colorspace dirname disabled form formaction formenctype formmethod formnovalidate formtarget height list max maxlength min minlength multiple name pattern placeholder popovertarget popovertargetaction readonly required size src step type value width capture")
+	allow("input", "accept alpha alt autocomplete checked colorspace dirname disabled form formaction formenctype formmethod formnovalidate formtarget height list max maxlength min minlength multiple name pattern placeholder popovertarget popovertargetaction readonly required size src step switch type value width capture")
 	allow("label", "for")
 	allow("li", "value")
 	allow("link", "href crossorigin rel media integrity hreflang type referrerpolicy sizes imagesrcset imagesizes as blocking color disabled fetchpriority")
@@ -210,15 +210,15 @@ func init() {
 	allow("style", "media blocking")
 	allow("td th", "colspan rowspan headers")
 	allow("th", "scope abbr")
-	allow("template", "for shadowrootmode shadowrootdelegatesfocus shadowrootclonable shadowrootserializable")
+	allow("template", "for shadowrootmode shadowrootdelegatesfocus shadowrootclonable shadowrootserializable shadowrootcustomelementregistry shadowrootslotassignment")
 	allow("textarea", "autocomplete cols dirname disabled form maxlength minlength name placeholder readonly required rows wrap")
 	allow("time", "datetime")
 	allow("track", "default kind label src srclang")
-	allow("video", "src crossorigin poster preload autoplay playsinline loop muted controls width height controlslist disablepictureinpicture disableremoteplayback")
+	allow("video", "src crossorigin poster preload autoplay playsinline loop muted controls width height controlslist disablepictureinpicture disableremoteplayback loading")
 	for a := range strings.FieldsSeq(`allowfullscreen async autofocus autoplay checked controls default defer disabled
 		drawable focusgroupstart formnovalidate inert ismap itemscope loop multiple muted nomodule novalidate open playsinline
 		readonly required reversed selected shadowrootclonable shadowrootdelegatesfocus shadowrootserializable
-		disablepictureinpicture disableremoteplayback alpha`) {
+		disablepictureinpicture disableremoteplayback alpha headingreset switch shadowrootcustomelementregistry`) {
 		attrInfos[attrID(a)].boolean = true
 	}
 	for a := range strings.FieldsSeq("popovertarget commandfor list form aria-controls aria-describedby aria-labelledby") {

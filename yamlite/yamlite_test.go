@@ -127,6 +127,7 @@ func TestRejects(t *testing.T) {
 		"- a\n":                 "root must be a mapping",
 		"a: [1, [2]]\n":         "only contain scalars",
 		"a: \"open\n":           "unterminated",
+		"a: \"\\ud83d\"\n":      "invalid escape",
 	}
 	for src, want := range cases {
 		_, err := Parse("t.yml", []byte(src), 1)
@@ -214,5 +215,15 @@ func BenchmarkParse(b *testing.B) {
 		if _, err := Parse("t", src, 1); err != nil {
 			b.Fatal(err)
 		}
+	}
+}
+
+func TestIndentedDocumentMarkersAreText(t *testing.T) {
+	m, err := Parse("t.yml", []byte("a: |\n  x\n  ---\n  ...\nb: y\n"), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := m.Get("a"); v != "x\n---\n...\n" {
+		t.Errorf("got %q", v)
 	}
 }

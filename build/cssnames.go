@@ -75,12 +75,25 @@ var cssProperties = setOf(`accent-color align-content align-items align-self ali
 	transition-timing-function translate unicode-bidi user-select vector-effect vertical-align view-timeline
 	view-timeline-axis view-timeline-inset view-timeline-name view-transition-class view-transition-name view-transition-scope visibility
 	white-space white-space-collapse widows width will-change word-break word-spacing word-wrap writing-mode x y z-index
-	zoom`)
+	zoom
+	caret-animation column-rule-inset-cap column-rule-inset-cap-end column-rule-inset-cap-start
+	column-rule-inset-junction column-rule-inset-junction-end column-rule-inset-junction-start
+	column-rule-visibility-items corner corner-block-end corner-block-end-shape corner-block-start
+	corner-block-start-shape corner-bottom corner-bottom-left corner-bottom-left-shape corner-bottom-right
+	corner-bottom-right-shape corner-bottom-shape corner-end-end corner-end-end-shape corner-end-start
+	corner-end-start-shape corner-inline-end corner-inline-end-shape corner-inline-start corner-inline-start-shape
+	corner-left corner-left-shape corner-right corner-right-shape corner-start-end corner-start-end-shape
+	corner-start-start corner-start-start-shape corner-top corner-top-left corner-top-left-shape corner-top-right
+	corner-top-right-shape corner-top-shape fit-tolerance hyphenate-limit-lines interest-delay interest-delay-end
+	interest-delay-start row-rule-inset-cap row-rule-inset-cap-end row-rule-inset-cap-start row-rule-inset-junction
+	row-rule-inset-junction-end row-rule-inset-junction-start row-rule-visibility-items rule-inset-cap
+	rule-inset-junction stroke-color text-decoration-inset trigger-scope view-transition-group white-space-trim
+	window-drag wrap-inside`)
 
 var cssDescriptors = map[string]map[string]bool{
 	"font-face": setOf(`ascent-override descent-override font-display font-family font-feature-settings font-stretch
 		font-style font-variation-settings font-weight font-width line-gap-override size-adjust src unicode-range
-		font-named-instance`),
+		font-named-instance font-variant`),
 	"property":            setOf("syntax inherits initial-value"),
 	"counter-style":       setOf("system symbols additive-symbols negative prefix suffix range pad speak-as fallback"),
 	"font-palette-values": setOf("base-palette font-family override-colors"),
@@ -93,7 +106,7 @@ var cssDescriptors = map[string]map[string]bool{
 
 var cssAtRules = setOf(`media supports container layer keyframes font-face import property page counter-style
 	font-feature-values font-palette-values function namespace scope starting-style view-transition position-try charset
-	swash annotation ornaments stylistic styleset character-variant top-left-corner top-left top-center top-right
+	swash annotation ornaments historical-forms stylistic styleset character-variant top-left-corner top-left top-center top-right
 	top-right-corner bottom-left-corner bottom-left bottom-center bottom-right bottom-right-corner left-top left-middle
 	left-bottom right-top right-middle right-bottom`)
 
@@ -107,34 +120,36 @@ func withNames(m map[string]bool, names string) map[string]bool {
 
 var cssPseudoClasses = setOf(`active active-view-transition active-view-transition-type any-link autofill blank buffering checked
 	current default defined dir disabled empty enabled first first-child first-of-type focus focus-visible focus-within
-	fullscreen future has has-slotted host host-context hover in-range indeterminate invalid is lang last-child
+	fullscreen future has has-slotted heading host host-context hover in-range indeterminate interest-source interest-target invalid is lang last-child
 	last-of-type left link local-link modal muted navigation-source not nth-child nth-col nth-last-child nth-last-col nth-last-of-type
 	nth-of-type only-child only-of-type open optional out-of-range past paused picture-in-picture placeholder-shown
-	playing popover-open read-only read-write required right root scope seeking stalled state target target-current
-	target-within user-invalid user-valid valid visited volume-locked where before after first-line first-letter`)
+	playing popover-open read-only read-write required right root scope seeking stalled state target target-after target-before target-current
+	target-within user-invalid user-valid valid visited volume-locked where before after first-line first-letter xr-overlay`)
 
-var cssPseudoElements = setOf(`after backdrop before checkmark column cue cue-region details-content file-selector-button
-	first-letter first-line grammar-error highlight marker part picker picker-icon placeholder scroll-button
+var cssPseudoElements = setOf(`after backdrop before checkmark column cue cue-region details-content field-content file-selector-button
+	first-letter first-line grammar-error highlight interest-button marker part picker picker-icon placeholder scroll-button
 	scroll-marker scroll-marker-group search-text selection slotted spelling-error target-text view-transition
-	view-transition-group view-transition-image-pair view-transition-new view-transition-old`)
+	view-transition-group view-transition-group-children view-transition-image-pair view-transition-new view-transition-old`)
 
 var cssGlobalValues = setOf("inherit initial unset revert revert-layer revert-rule")
 
 var cssKeywords = map[string]map[string]bool{
 	"display": setOf(`block inline inline-block flex inline-flex grid inline-grid flow-root none contents table table-row
 		table-cell table-column table-column-group table-header-group table-footer-group table-row-group table-caption
-		list-item ruby ruby-text ruby-base ruby-base-container ruby-text-container run-in flow math inline-table`),
-	"position":        setOf("static relative absolute fixed sticky"),
-	"float":           setOf("left right none inline-start inline-end"),
-	"clear":           setOf("left right both none inline-start inline-end"),
-	"visibility":      setOf("visible hidden collapse"),
-	"box-sizing":      setOf("content-box border-box"),
-	"flex-direction":  setOf("row row-reverse column column-reverse"),
-	"flex-wrap":       setOf("nowrap wrap wrap-reverse balance"),
-	"text-align":      setOf("left right center justify start end match-parent justify-all"),
-	"text-transform":  setOf("none capitalize uppercase lowercase full-width full-size-kana math-auto"),
-	"font-style":      setOf("normal italic oblique"),
-	"white-space":     setOf("normal nowrap pre pre-wrap pre-line break-spaces collapse preserve preserve-breaks preserve-spaces wrap"),
+		list-item ruby ruby-text ruby-base ruby-base-container ruby-text-container run-in flow math inline-table
+		grid-lanes inline-grid-lanes`),
+	"position":       setOf("static relative absolute fixed sticky"),
+	"float":          setOf("left right none inline-start inline-end"),
+	"clear":          setOf("left right both none inline-start inline-end"),
+	"visibility":     setOf("visible hidden collapse"),
+	"box-sizing":     setOf("content-box border-box"),
+	"flex-direction": setOf("row row-reverse column column-reverse"),
+	"flex-wrap":      setOf("nowrap wrap wrap-reverse balance"),
+	"text-align":     setOf("left right center justify start end match-parent justify-all"),
+	"text-transform": setOf("none capitalize uppercase lowercase full-width full-size-kana math-auto"),
+	"font-style":     setOf("normal italic oblique"),
+	"white-space": setOf(`normal nowrap pre pre-wrap pre-line break-spaces collapse preserve preserve-breaks preserve-spaces wrap discard-before
+		discard-after discard-inner`),
 	"overflow":        setOf("visible hidden clip scroll auto overlay"),
 	"overflow-x":      setOf("visible hidden clip scroll auto overlay"),
 	"overflow-y":      setOf("visible hidden clip scroll auto overlay"),

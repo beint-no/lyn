@@ -47,6 +47,17 @@ func (s *Scan) markAnchor() {
 	s.AnchorBits[i/64] |= 1 << (i % 64)
 }
 
+func (s *Scan) addSrcset(v string) {
+	for link := range srcsetCandidates(v) {
+		if link != "" {
+			s.Links = append(s.Links, link)
+		}
+		if hasPrefixFold(link, "https://") {
+			s.Loads = append(s.Loads, link)
+		}
+	}
+}
+
 func (s *Scan) isAnchor(i int) bool {
 	return i/64 < len(s.AnchorBits) && s.AnchorBits[i/64]&(1<<(i%64)) != 0
 }
@@ -321,12 +332,16 @@ func scanHTML(b []byte) Scan {
 
 			case "srcset":
 				srcset = a.val
-				for part := range strings.SplitSeq(a.val, ",") {
-					if f := strings.Fields(part); len(f) > 0 {
-						s.Links = append(s.Links, f[0])
-						if hasPrefixFold(f[0], "https://") {
-							s.Loads = append(s.Loads, f[0])
-						}
+				s.addSrcset(a.val)
+			case "imagesrcset":
+				if name == "link" {
+					s.addSrcset(a.val)
+				}
+			case "formaction", "data":
+				if a.val != "" && (a.name == "data") == (name == "object") {
+					s.Links = append(s.Links, a.val)
+					if hasPrefixFold(a.val, "https://") {
+						s.Loads = append(s.Loads, a.val)
 					}
 				}
 			case "sizes":
@@ -466,7 +481,7 @@ func scanHTML(b []byte) Scan {
 				}
 			}
 		}
-		if srcset != "" || sizes != "" {
+		if name != "link" && (srcset != "" || sizes != "") {
 			if msg := srcsetProblem(srcset, sizes); msg != "" {
 				errf(at, []string{"srcset=", "<" + name}, "%s", msg)
 			}
@@ -495,6 +510,10 @@ func scanHTML(b []byte) Scan {
 				for k := range needName {
 					needName[k].ok = true
 				}
+			}
+		case "selectedcontent":
+			for k := range needName {
+				needName[k].ok = true
 			}
 		case "iframe":
 			if strings.TrimSpace(title) == "" && tplDepth == 0 {
@@ -574,6 +593,9 @@ func scanHTML(b []byte) Scan {
 			if strings.HasPrefix(metaContent, "https://") || strings.HasPrefix(metaContent, "http://") {
 				s.Links = append(s.Links, metaContent)
 			}
+		}
+		if selfClose && foreign == 0 && flags&(eVoid|eForeign) == 0 {
+			errf(at, []string{"<" + name}, "<%s/> does not close the element in HTML; browsers ignore the slash, so write <%s></%s>", name, name, name)
 		}
 		if flags&eVoid != 0 || selfClose {
 			continue
@@ -878,7 +900,10 @@ func badContactLink(href string) string {
 			return fmt.Sprintf("phone link %s is not an international number; write tel:+<country code><number> with digits only", href)
 		}
 	case hasPrefixFold(href, "mailto:"):
-		addrs, _, _ := strings.Cut(href[7:], "?")
+		addrs, query, _ := strings.Cut(href[7:], "?")
+		if addrs == "" && query != "" {
+			return mailtoProblem(href)
+		}
 		if dec, err := url.PathUnescape(addrs); err == nil {
 			addrs = dec
 		}

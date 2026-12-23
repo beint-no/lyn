@@ -12,24 +12,28 @@ import (
 type cssURL struct{ url, file string }
 
 type cssInfo struct {
-	classes map[string]string
-	varDefs map[string]string
-	varUses map[string]bool
-	varBare map[string]string
-	attrs   map[string]bool
-	urls    []cssURL
-	ids     map[string]string
-	probs   []string
+	classes    map[string]string
+	varDefs    map[string]string
+	varUses    map[string]bool
+	varBare    map[string]string
+	registered map[string]bool
+	attrs      map[string]bool
+	urls       []cssURL
+	ids        map[string]string
+	probs      []string
 }
 
 func newCSSInfo() *cssInfo {
-	return &cssInfo{classes: map[string]string{}, varDefs: map[string]string{}, varUses: map[string]bool{}, varBare: map[string]string{}, attrs: map[string]bool{}, ids: map[string]string{}}
+	return &cssInfo{classes: map[string]string{}, varDefs: map[string]string{}, varUses: map[string]bool{}, varBare: map[string]string{}, registered: map[string]bool{}, attrs: map[string]bool{}, ids: map[string]string{}}
 }
 
 var cssCommentRE = regexp.MustCompile(`(?s)/\*.*?\*/`)
 var cssClassRE = regexp.MustCompile(`\.(-?[A-Za-z_][A-Za-z0-9_-]*)`)
 var cssAttrRE = regexp.MustCompile(`\[\s*([A-Za-z_][A-Za-z0-9_-]*)`)
 var cssURLRE = regexp.MustCompile(`url\(\s*["']?([^"')]+)`)
+var cssImportRE = regexp.MustCompile(`@import\s+["']([^"']+)`)
+var cssAttrFuncRE = regexp.MustCompile(`attr\(\s*([A-Za-z_][A-Za-z0-9_-]*)`)
+var cssAngleRE = regexp.MustCompile(`^[+-]?[0-9]*\.?[0-9]+(deg|grad|rad|turn)$`)
 var cssFuncParamRE = regexp.MustCompile(`(--[A-Za-z0-9_-]+)`)
 
 func blank(b []byte) []byte {
@@ -54,16 +58,22 @@ func (c *cssInfo) analyze(file string, src []byte) error {
 		return fmt.Sprintf("%s:%d", file, 1+n)
 	}
 	clean := cssCommentRE.ReplaceAllFunc(src, blank)
-	for _, m := range cssURLRE.FindAllSubmatchIndex(clean, -1) {
+	noStr := blankStrings(clean)
+	for _, m := range append(cssURLRE.FindAllSubmatchIndex(clean, -1), cssImportRE.FindAllSubmatchIndex(clean, -1)...) {
+		if noStr[m[0]] == ' ' {
+			continue
+		}
 		u := strings.TrimSpace(string(clean[m[2]:m[3]]))
 		if !strings.HasPrefix(u, "data:") {
 			c.urls = append(c.urls, cssURL{u, lineAt(m[0])})
 		}
 	}
-	noStr := blankStrings(clean)
 	for start, pre := range preludes(noStr) {
 		trimmed := bytes.TrimSpace(pre)
 		if bytes.HasPrefix(trimmed, []byte("@")) {
+			if name, ok := bytes.CutPrefix(trimmed, []byte("@property")); ok {
+				c.registered[string(bytes.TrimSpace(name))] = true
+			}
 			if bytes.HasPrefix(trimmed, []byte("@function")) {
 				if open := bytes.IndexByte(pre, '('); open >= 0 {
 					if close := bytes.IndexByte(pre[open:], ')'); close > 0 {
@@ -76,7 +86,9 @@ func (c *cssInfo) analyze(file string, src []byte) error {
 					}
 				}
 			}
-			continue
+			if !bytes.HasPrefix(trimmed, []byte("@scope")) {
+				continue
+			}
 		}
 		for _, cm := range cssClassRE.FindAllSubmatchIndex(pre, -1) {
 			name := string(pre[cm[2]:cm[3]])
@@ -93,6 +105,19 @@ func (c *cssInfo) analyze(file string, src []byte) error {
 		name := string(def)
 		if _, ok := c.varDefs[name]; !ok {
 			c.varDefs[name] = lineAt(off)
+		}
+	}
+	for _, m := range cssAttrFuncRE.FindAllSubmatch(noStr, -1) {
+		c.attrs[strings.ToLower(string(m[1]))] = true
+	}
+	for i := 0; ; {
+		n := bytes.Index(noStr[i:], []byte("style("))
+		if n < 0 {
+			break
+		}
+		i += n + len("style")
+		for _, name := range cssFuncParamRE.FindAll(noStr[i:max(i, closeParen(noStr, i))], -1) {
+			c.varUses[string(name)] = true
 		}
 	}
 	for _, m := range varUseRE.FindAllSubmatchIndex(noStr, -1) {
@@ -129,6 +154,23 @@ func blankStrings(b []byte) []byte {
 		i++
 	}
 	return out
+}
+
+func closeParen(b []byte, i int) int {
+	depth := 0
+	for j := i; j < len(b); j++ {
+		switch b[j] {
+		case '(':
+			depth++
+		case ')':
+			if depth--; depth == 0 {
+				return j
+			}
+		case '{', '}':
+			return -1
+		}
+	}
+	return -1
 }
 
 func stringEnd(b []byte, i int) int {
@@ -245,12 +287,17 @@ func (c *cssInfo) rules(b, orig []byte, lineAt func(int) string) {
 					i += end
 				}
 			}
+		case '(':
+			i = max(i, closeParen(b, i))
 		case '{':
 			pre := bytes.TrimSpace(b[seg:i])
 			start := seg + bytes.Index(b[seg:i+1], pre)
 			blk := cssBlock{}
 			if len(pre) > 0 && pre[0] == '@' {
 				blk.at = c.atRule(pre, start, problem)
+				if blk.at == "scope" {
+					c.selector(pre, start, lineAt, problem)
+				}
 			} else if outer, _ := context(); outer != "keyframes" && outer != "font-feature-values" {
 				c.selector(pre, start, lineAt, problem)
 			}
@@ -366,7 +413,7 @@ func (c *cssInfo) declaration(decl, orig []byte, off int, blk *cssBlock, context
 	}
 	if kw := cssKeywords[name]; kw != nil && !strings.ContainsAny(value, "(") {
 		for tok := range strings.FieldsSeq(strings.ToLower(strings.TrimSuffix(value, "!important"))) {
-			if !kw[tok] && !cssGlobalValues[tok] {
+			if !kw[tok] && !cssGlobalValues[tok] && tok[0] != '-' && !(name == "font-style" && cssAngleRE.MatchString(tok)) {
 				problem(off, "invalid value %s for %s%s; browsers ignore the declaration", tok, name, suggest(tok, keysOf(kw)))
 				break
 			}

@@ -2,7 +2,10 @@ package build
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
+	"iter"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -31,31 +34,32 @@ var autofillFields = setOf(`name honorific-prefix given-name additional-name fam
 var contactFields = setOf("tel tel-country-code tel-national tel-area-code tel-local tel-local-prefix tel-local-suffix tel-extension email impp")
 
 var enumAttrs = map[string]map[string]bool{
-	"loading":             setOf("lazy eager"),
-	"decoding":            setOf("sync async auto"),
-	"fetchpriority":       setOf("high low auto"),
-	"inputmode":           setOf("none text decimal numeric tel search email url"),
-	"enterkeyhint":        setOf("enter done go next previous search send"),
-	"crossorigin":         setOf("_ anonymous use-credentials"),
-	"referrerpolicy":      setOf("_ no-referrer no-referrer-when-downgrade same-origin origin strict-origin origin-when-cross-origin strict-origin-when-cross-origin unsafe-url"),
-	"popover":             setOf("_ auto manual hint"),
-	"popovertargetaction": setOf("toggle show hide"),
-	"dir":                 setOf("ltr rtl auto"),
-	"translate":           setOf("_ yes no"),
-	"spellcheck":          setOf("_ true false"),
-	"hidden":              setOf("_ hidden until-found"),
-	"draggable":           setOf("true false"),
-	"contenteditable":     setOf("_ true false plaintext-only"),
-	"autocapitalize":      setOf("none off sentences on words characters"),
-	"autocorrect":         setOf("_ on off"),
-	"writingsuggestions":  setOf("_ true false"),
-	"preload":             setOf("_ none metadata auto"),
-	"wrap":                setOf("soft hard"),
-	"kind":                setOf("subtitles captions descriptions chapters metadata"),
-	"scope":               setOf("row col rowgroup colgroup"),
-	"shape":               setOf("circle default poly rect"),
-	"closedby":            setOf("any closerequest none"),
-	"shadowrootmode":      setOf("open closed"),
+	"loading":                  setOf("lazy eager"),
+	"decoding":                 setOf("sync async auto"),
+	"fetchpriority":            setOf("high low auto"),
+	"inputmode":                setOf("none text decimal numeric tel search email url"),
+	"enterkeyhint":             setOf("enter done go next previous search send"),
+	"crossorigin":              setOf("_ anonymous use-credentials"),
+	"referrerpolicy":           setOf("_ no-referrer no-referrer-when-downgrade same-origin origin strict-origin origin-when-cross-origin strict-origin-when-cross-origin unsafe-url"),
+	"popover":                  setOf("_ auto manual hint"),
+	"popovertargetaction":      setOf("toggle show hide"),
+	"dir":                      setOf("ltr rtl auto"),
+	"translate":                setOf("_ yes no"),
+	"spellcheck":               setOf("_ true false"),
+	"hidden":                   setOf("_ hidden until-found"),
+	"draggable":                setOf("true false"),
+	"contenteditable":          setOf("_ true false plaintext-only"),
+	"autocapitalize":           setOf("none off sentences on words characters"),
+	"autocorrect":              setOf("_ on off"),
+	"writingsuggestions":       setOf("_ true false"),
+	"preload":                  setOf("_ none metadata auto"),
+	"wrap":                     setOf("soft hard"),
+	"kind":                     setOf("subtitles captions descriptions chapters metadata"),
+	"scope":                    setOf("row col rowgroup colgroup"),
+	"shape":                    setOf("circle default poly rect"),
+	"closedby":                 setOf("any closerequest none"),
+	"shadowrootmode":           setOf("open closed"),
+	"shadowrootslotassignment": setOf("named manual"),
 }
 
 var elemEnumAttrs = map[string]map[string]map[string]bool{
@@ -185,8 +189,15 @@ func lintValue(t *tagLint, a attr) {
 			t.bad(a, "tabindex=%q takes the element out of document order; use 0 or -1 and order the markup instead", v)
 		}
 	case "colspan", "rowspan", "span", "rows", "cols", "maxlength", "minlength", "size", "start":
-		if n, err := strconv.Atoi(v); err != nil || n < 0 || a.name != "start" && a.name != "maxlength" && a.name != "minlength" && n == 0 {
-			t.bad(a, "%s=%q must be a positive integer", a.name, v)
+		low, want := 1, "a positive integer"
+		switch a.name {
+		case "rowspan", "maxlength", "minlength":
+			low, want = 0, "0 or a positive integer"
+		case "start":
+			low, want = math.MinInt, "an integer"
+		}
+		if n, err := strconv.Atoi(v); err != nil || n < low {
+			t.bad(a, "%s=%q must be %s", a.name, v, want)
 		}
 	case "width", "height":
 		if t.name != "svg" {
@@ -352,6 +363,9 @@ func contentModel(id int, name string, stack []openTag, hiddenInput bool, pOpen,
 		for _, s := range slices.Backward(stack) {
 			if s.flags&eTransparent != 0 {
 				continue
+			}
+			if (s.name == "summary" || s.name == "legend") && (name == "hgroup" || len(name) == 2 && name[0] == 'h' && name[1] != 'r') {
+				break
 			}
 			if s.flags&ePhrasingOnly != 0 {
 				return fmt.Sprintf("<%s> inside <%s>, which may only contain text-level elements; use a <span> or change the <%s> to a <div>", name, s.name, name)
@@ -573,27 +587,51 @@ func insideCode(before []byte) bool {
 	return open > closed
 }
 
+func srcsetCandidates(s string) iter.Seq2[string, string] {
+	return func(yield func(string, string) bool) {
+		more := false
+		for {
+			s = strings.TrimLeft(s, " \t\n\r\f")
+			if s == "" {
+				if more {
+					yield("", "")
+				}
+				return
+			}
+			end := strings.IndexAny(s, " \t\n\r\f")
+			if end < 0 {
+				end = len(s)
+			}
+			link, desc := s[:end], ""
+			s = s[end:]
+			if bare := strings.TrimRight(link, ","); bare != link {
+				s, link = link[len(bare)+1:]+s, bare
+				more = true
+			} else {
+				desc, s, more = strings.Cut(s, ",")
+				desc = strings.Trim(desc, " \t\n\r\f")
+			}
+			if !yield(link, desc) {
+				return
+			}
+		}
+	}
+}
+
 func srcsetProblem(srcset, sizes string) string {
 	if srcset == "" {
 		return "sizes without srcset has no effect; add srcset or remove sizes"
 	}
-	if strings.Contains(srcset, "data:") {
-		return ""
-	}
 	seen := map[string]bool{}
 	widths, densities := false, false
-	for cand := range strings.SplitSeq(srcset, ",") {
-		f := strings.Fields(cand)
-		switch len(f) {
-		case 0:
+	for link, desc := range srcsetCandidates(srcset) {
+		if link == "" {
 			return fmt.Sprintf("srcset %q has an empty candidate; remove the extra comma", srcset)
-		case 1:
-			f = append(f, "1x")
-		case 2:
-		default:
-			return fmt.Sprintf("srcset candidate %q has more than one descriptor; write \"url 480w\" or \"url 2x\"", strings.TrimSpace(cand))
 		}
-		d := f[1]
+		d := cmp.Or(desc, "1x")
+		if strings.ContainsAny(d, " \t\n\r\f") {
+			return fmt.Sprintf("srcset candidate %q has more than one descriptor; write \"url 480w\" or \"url 2x\"", link+" "+desc)
+		}
 		num := d[:len(d)-1]
 		switch d[len(d)-1] {
 		case 'w':
@@ -630,7 +668,23 @@ func srcsetProblem(srcset, sizes string) string {
 }
 
 func sizesProblem(sizes string) string {
-	entries := strings.Split(sizes, ",")
+	var entries []string
+	depth, start := 0, 0
+	for i, c := range sizes {
+		switch {
+		case c == '(':
+			depth++
+		case c == ')':
+			depth--
+		case c == ',' && depth == 0:
+			entries = append(entries, sizes[start:i])
+			start = i + 1
+		}
+	}
+	if depth != 0 {
+		return fmt.Sprintf("sizes %q has unbalanced parentheses", sizes)
+	}
+	entries = append(entries, sizes[start:])
 	for n, e := range entries {
 		e = strings.TrimSpace(e)
 		if e == "auto" && n == 0 {
@@ -638,21 +692,21 @@ func sizesProblem(sizes string) string {
 		}
 		cond, length := "", e
 		if strings.HasPrefix(e, "(") || strings.HasPrefix(e, "not ") {
-			depth, end := 0, -1
+			cut := 0
 			for i, c := range e {
-				if c == '(' {
+				switch {
+				case c == '(':
 					depth++
-				} else if c == ')' {
+				case c == ')':
 					depth--
-					if depth == 0 {
-						end = i
-					}
+				case c == ' ' && depth == 0:
+					cut = i + 1
 				}
 			}
-			if end < 0 {
-				return fmt.Sprintf("sizes entry %q has an unclosed media condition", e)
+			cond, length = e[:cut], e[cut:]
+			if cond == "" {
+				cond, length = e, ""
 			}
-			cond, length = e[:end+1], strings.TrimSpace(e[end+1:])
 		}
 		if cond == "" && n < len(entries)-1 {
 			return fmt.Sprintf("sizes entry %q has no media condition, so the entries after it are never used; put it last", e)
@@ -681,7 +735,7 @@ func cssLength(s string) bool {
 		return false
 	}
 	switch s[i:] {
-	case "px", "em", "rem", "vw", "vh", "vmin", "vmax", "ch", "ex", "svw", "lvw", "dvw", "svh", "lvh", "dvh", "cqw", "cqh", "cqi", "cqb", "cqmin", "cqmax", "vi", "vb", "cm", "mm", "in", "pt", "pc", "q", "lh", "rlh", "cap", "ic":
+	case "px", "em", "rem", "vw", "vh", "vmin", "vmax", "ch", "ex", "svw", "lvw", "dvw", "svh", "lvh", "dvh", "svmin", "lvmin", "dvmin", "svmax", "lvmax", "dvmax", "svi", "lvi", "dvi", "svb", "lvb", "dvb", "rex", "rch", "rcap", "ric", "cqw", "cqh", "cqi", "cqb", "cqmin", "cqmax", "vi", "vb", "cm", "mm", "in", "pt", "pc", "q", "lh", "rlh", "cap", "ic":
 		return true
 	}
 	return false

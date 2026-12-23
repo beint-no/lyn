@@ -338,7 +338,10 @@ func init() {
 	site("Menus", func(_ *st, x *Site) any { return x.Menus })
 	site("Home", func(_ *st, x *Site) any { return x.Home })
 	site("Language", func(_ *st, x *Site) any { return x.Language })
-	site("Data", func(s *st, x *Site) any { return s.r.p.data })
+	site("Data", func(s *st, x *Site) any {
+		s.r.rec.path("data")
+		return s.r.p.data
+	})
 	site("Languages", func(_ *st, x *Site) any {
 		out := make([]any, len(x.project.Languages))
 		for i, l := range x.project.Languages {

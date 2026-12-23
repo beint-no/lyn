@@ -238,6 +238,16 @@ type scope struct {
 	vars map[string]int
 }
 
+type defKey struct {
+	name string
+	ctx  hctx
+}
+
+type define struct {
+	body stmt
+	end  hctx
+}
+
 type compiler struct {
 	t      *templates
 	unit   *tmpl
@@ -246,7 +256,7 @@ type compiler struct {
 	scopes []scope
 	nvars  int
 	ctx    hctx
-	defs   map[string]stmt
+	defs   map[defKey]define
 	busy   map[string]bool
 	first  bool
 }
@@ -261,7 +271,7 @@ func (t *templates) compileUnit(u *tmpl, tree *parse.Tree, set map[string]*parse
 			panic(r)
 		}
 	}()
-	c := &compiler{t: t, unit: u, set: set, tree: tree, defs: map[string]stmt{}, busy: map[string]bool{}, first: true}
+	c := &compiler{t: t, unit: u, set: set, tree: tree, defs: map[defKey]define{}, busy: map[string]bool{}, first: true}
 	c.push()
 	c.declare("$")
 	u.files = append(u.files, u.id)
@@ -590,7 +600,9 @@ func (c *compiler) templateCall(n *parse.TemplateNode) stmt {
 	if n.Pipe != nil {
 		arg = c.pipeline(n.Pipe, nil)
 	}
-	body, ok := c.defs[n.Name]
+	key := defKey{n.Name, c.ctx}
+	key.ctx.lastTag = ""
+	def, ok := c.defs[key]
 	if !ok {
 		c.busy[n.Name] = true
 		savedScopes, savedTree := c.scopes, c.tree
@@ -603,14 +615,18 @@ func (c *compiler) templateCall(n *parse.TemplateNode) stmt {
 		if id, ok := c.t.fileIDs[tr.ParseName]; ok {
 			c.unit.files = append(c.unit.files, id)
 		}
-		body = func(s *st) {
+		def.body = func(s *st) {
 			old := s.vars[rootSlot]
 			s.vars[rootSlot] = s.dot
 			inner(s)
 			s.vars[rootSlot] = old
 		}
-		c.defs[n.Name] = body
+		def.end = c.ctx
+		def.end.known = false
+		c.defs[key] = def
 	}
+	c.ctx = def.end
+	body := def.body
 	return func(s *st) {
 		old := s.dot
 		s.dot = arg(s)
@@ -831,14 +847,16 @@ func (c *compiler) call(id *parse.IdentifierNode, argNodes []parse.Node, piped e
 		if len(argNodes)+boolInt(hasPiped) != 1 {
 			fail(loc, "asset takes one file name from assets/")
 		}
-		if sn, ok := argNodes[0].(*parse.StringNode); ok && !hasPiped {
-			res := c.t.p.assets[sn.Text]
-			if res == nil {
-				fail(loc, "assets/%s does not exist%s", sn.Text, suggest(sn.Text, keysOf(c.t.p.assets)))
-			}
-			return func(s *st) any {
-				s.r.useResource(res)
-				return res
+		if !hasPiped {
+			if sn, ok := argNodes[0].(*parse.StringNode); ok {
+				res := c.t.p.assets[sn.Text]
+				if res == nil {
+					fail(loc, "assets/%s does not exist%s", sn.Text, suggest(sn.Text, keysOf(c.t.p.assets)))
+				}
+				return func(s *st) any {
+					s.r.useResource(res)
+					return res
+				}
 			}
 		}
 		name := c.args(argNodes, piped, hasPiped)[0]
@@ -922,7 +940,7 @@ func (c *compiler) i18nCall(argNodes []parse.Node, piped expr, hasPiped bool, lo
 			if !strings.Contains(v, "%") {
 				fail(loc, "translation %q has no format verb for its argument", key)
 			}
-			return fmt.Sprintf(v, a)
+			return sprintf(v, []any{a}, loc, "T "+strconv.Quote(key))
 		}
 		return v
 	}
@@ -1105,7 +1123,7 @@ func fingerprint(b []byte, v any, depth int) ([]byte, bool) {
 		return appendPageKey(append(b, 'p'), t), true
 	case *Resource:
 		b = append(b, 'r')
-		return append(b, t.RelPermalink...), true
+		return strconv.AppendInt(b, int64(t.idx), 10), true
 	case *yamlite.Map:
 		if t.ID >= 0 {
 			b = append(b, 'm')
