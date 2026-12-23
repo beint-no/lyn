@@ -719,7 +719,7 @@ func TestFailures(t *testing.T) {
 			write(t, d, "cloudflare.config.ts", `export default ({ mode }: { mode?: string }) => ({ worker: { name: "example", entrypoint: "worker.js", workersDev: false, previewUrls: false, domains: mode === "ci" ? [] : ["example.no"], assets: { notFoundHandling: "404-page", runWorkerFirst: ["/submit", "/api/*"] } } });`+" syntax error (")
 			write(t, d, "wrangler.config.ts", `export default { assetsDirectory: "./public" };`)
 			write(t, d, "worker.js", `export default { fetch(request) { const { pathname } = new URL(request.url); if (pathname === "/api/ping") { return new Response("ok"); } return new Response("sent"); } };`)
-		}, "could not evaluate it with node"},
+		}, "parse cloudflare.config.ts"},
 		{"wrangler config instead of cf", func(t *testing.T, d string) {
 			write(t, d, "wrangler.jsonc", `{"name": "example", "workers_dev": false, "preview_urls": false, "routes": [{"pattern": "example.no", "custom_domain": true}], "assets": {"directory": "./public", "not_found_handling": "404-page", "run_worker_first": ["/submit", "/api/*"]}, "main": "worker.js"}`)
 			write(t, d, "worker.js", `export default { fetch(request) { const { pathname } = new URL(request.url); if (pathname === "/api/ping") { return new Response("ok"); } return new Response("sent"); } };`)

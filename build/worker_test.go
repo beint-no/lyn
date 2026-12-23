@@ -70,6 +70,32 @@ func TestWorkerConfigCache(t *testing.T) {
 		return d
 	}
 
+	t.Run("cold build works without node for cloudflare.config.ts and sky.toml", func(t *testing.T) {
+		d := setup(t)
+		t.Setenv("PATH", "")
+		if _, err := NewBuilder(d).Build(); err != nil {
+			t.Fatalf("expected cold build without node for cloudflare.config.ts: %v", err)
+		}
+
+		d2 := t.TempDir()
+		copyTree(t, "../example", d2)
+		write(t, d2, "worker.js", `export default { fetch(req) { const u = new URL(req.url); if (u.pathname === "/api/ping") return new Response("ok"); return new Response("no"); } };`)
+		write(t, d2, "sky.toml", `
+name = "example"
+main = "worker.js"
+workers_dev = false
+preview_urls = false
+domains = ["example.no"]
+[assets]
+directory = "./public"
+not_found_handling = "404-page"
+run_worker_first = ["/submit", "/api/*"]
+`)
+		if _, err := NewBuilder(d2).Build(); err != nil {
+			t.Fatalf("expected cold build without node for sky.toml: %v", err)
+		}
+	})
+
 	t.Run("persists across builders without node", func(t *testing.T) {
 		d := setup(t)
 		if _, err := NewBuilder(d).Build(); err != nil {

@@ -2,10 +2,7 @@ package build
 
 import (
 	"bytes"
-	"encoding/binary"
-	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,6 +10,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	skyconfig "github.com/beint-no/sky/pkg/config"
 )
 
 const (
@@ -58,7 +57,10 @@ console.log(JSON.stringify({
 }));
 `
 
-const workerFile = "cloudflare.config.ts"
+const (
+	workerFile = "cloudflare.config.ts"
+	skyFile    = "sky.toml"
+)
 
 var workerDynamicRE = regexp.MustCompile(`(?m)^\s*import\s*["']\.{1,2}/|\bfrom\s*["']\.{1,2}/|\b(?:import|require)\s*\(|\bprocess\.|["']node:`)
 
@@ -71,82 +73,88 @@ func workerCacheable(files ...[]byte) bool {
 	return true
 }
 
-func workerCacheKey(cf, wr []byte, hasWr bool) string {
-	buf := make([]byte, 0, len(cfConfigScript)+len(cf)+len(wr)+32)
-	buf = binary.AppendUvarint(buf, uint64(len(cfConfigScript)))
-	buf = append(buf, cfConfigScript...)
-	buf = binary.AppendUvarint(buf, uint64(len(cf)))
-	buf = append(buf, cf...)
-	if hasWr {
-		buf = append(buf, 1)
-		buf = binary.AppendUvarint(buf, uint64(len(wr)))
-		buf = append(buf, wr...)
-	} else {
-		buf = append(buf, 0)
+func fromSkyConfig(sc *skyconfig.WorkerConfig) (workerSettings, error) {
+	var cfg workerSettings
+	cfg.Main = sc.Main
+	cfg.WorkersDev = sc.WorkersDev
+	cfg.PreviewURLs = sc.PreviewURLs
+	for _, pattern := range sc.AllRoutePatterns() {
+		cfg.Routes = append(cfg.Routes, struct {
+			Pattern string `json:"pattern"`
+		}{Pattern: pattern})
 	}
-	sum := sum128(buf)
-	return "worker:" + hex.EncodeToString(sum[:])
+	if sc.Assets != nil {
+		cfg.Assets.Directory = sc.Assets.Directory
+		cfg.Assets.NotFound = sc.Assets.NotFoundHandling
+		if sc.Assets.RunWorkerFirst != nil {
+			b, err := json.Marshal(sc.Assets.RunWorkerFirst)
+			if err != nil {
+				return cfg, err
+			}
+			cfg.Assets.RunWorkerFirst = b
+		}
+	}
+	return cfg, nil
 }
 
-func (p *Project) workerConfig() (cfg workerSettings, ok bool) {
+func (p *Project) workerConfig() (cfg workerSettings, file string, ok bool) {
 	if _, err := os.Stat(filepath.Join(p.Root, "wrangler.jsonc")); err == nil {
 		p.errs.add("wrangler.jsonc: lyn checks the Worker in %s; run npx cf migrate and delete wrangler.jsonc", workerFile)
-		return cfg, false
+		return cfg, workerFile, false
+	}
+	if skyPath := filepath.Join(p.Root, skyFile); func() bool { _, err := os.Stat(skyPath); return err == nil }() {
+		sc, err := skyconfig.Load(skyPath, skyconfig.LoadOptions{})
+		if err != nil {
+			p.errs.add("%s: %v", skyFile, err)
+			return cfg, skyFile, false
+		}
+		cfg, err = fromSkyConfig(sc)
+		if err != nil {
+			p.errs.add("%s: %v", skyFile, err)
+			return cfg, skyFile, false
+		}
+		return cfg, skyFile, true
 	}
 	cf, err := os.ReadFile(filepath.Join(p.Root, workerFile))
 	if err != nil {
-		return cfg, false
+		return cfg, workerFile, false
 	}
-	wr, wrErr := os.ReadFile(filepath.Join(p.Root, "wrangler.config.ts"))
-	hasWr := wrErr == nil
-	eval := func() ([]byte, error) {
-		cmd := exec.Command("node", "--input-type=module", "--disable-warning=ExperimentalWarning", "-e", cfConfigScript)
-		cmd.Dir = p.Root
-		var stderr bytes.Buffer
-		cmd.Stderr = &stderr
-		out, err := cmd.Output()
+	wr, _ := os.ReadFile(filepath.Join(p.Root, "wrangler.config.ts"))
+
+	// Parse static cloudflare.config.ts + wrangler.config.ts natively in Go (zero Node.js).
+	if workerCacheable(cf, wr) {
+		sc, err := skyconfig.ParseCloudflareTS(cf, wr, skyconfig.LoadOptions{})
 		if err != nil {
-			return nil, fmt.Errorf("could not evaluate it with node (install Node.js and the site's npm dependencies): %v\n%s", err, strings.TrimSpace(stderr.String()))
+			p.errs.add("%s: %v", workerFile, err)
+			return cfg, workerFile, false
 		}
-		var check workerSettings
-		if err := json.Unmarshal(out, &check); err != nil {
-			return nil, fmt.Errorf("unexpected evaluation output: %v", err)
+		cfg, err = fromSkyConfig(sc)
+		if err != nil {
+			p.errs.add("%s: %v", workerFile, err)
+			return cfg, workerFile, false
 		}
-		return out, nil
+		return cfg, workerFile, true
 	}
-	var out []byte
-	if p.cache != nil && workerCacheable(cf, wr) {
-		key := workerCacheKey(cf, wr, hasWr)
-		if p.cache.workerKey == key && (p.cache.scan == nil || p.cache.scan.partial) {
-			out = p.cache.workerOut
-		} else {
-			compute := eval
-			if p.cache.workerKey == key {
-				cached := p.cache.workerOut
-				compute = func() ([]byte, error) { return cached, nil }
-			}
-			out, err = p.cache.scan.derived(key, compute)
-			if err == nil {
-				p.cache.workerKey, p.cache.workerOut = key, out
-			}
-		}
-	} else {
-		out, err = eval()
-	}
+
+	// Fallback to Node only for dynamic configs (relative imports, process.env, node: builtins).
+	cmd := exec.Command("node", "--input-type=module", "--disable-warning=ExperimentalWarning", "-e", cfConfigScript)
+	cmd.Dir = p.Root
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
 	if err != nil {
-		p.errs.add("%s: %v", workerFile, err)
-		return cfg, false
+		p.errs.add("%s: could not evaluate dynamic config with node: %v\n%s", workerFile, err, strings.TrimSpace(stderr.String()))
+		return cfg, workerFile, false
 	}
 	if err := json.Unmarshal(out, &cfg); err != nil {
 		p.errs.add("%s: unexpected evaluation output: %v", workerFile, err)
-		return cfg, false
+		return cfg, workerFile, false
 	}
-	return cfg, true
+	return cfg, workerFile, true
 }
 
 func (p *Project) checkWorker() {
-	cfg, ok := p.workerConfig()
-	file := workerFile
+	cfg, file, ok := p.workerConfig()
 	if !ok {
 		return
 	}
@@ -157,7 +165,11 @@ func (p *Project) checkWorker() {
 		p.errs.add(`%s: set previewUrls: false; preview URLs publish copies of the site on another domain`, file)
 	}
 	if cfg.Assets.Directory != "./public" {
-		p.errs.add(`%s: assetsDirectory (wrangler.config.ts) must be "./public", where lyn writes the site`, file)
+		if file == skyFile {
+			p.errs.add(`%s: assets.directory must be "./public", where lyn writes the site`, file)
+		} else {
+			p.errs.add(`%s: assetsDirectory (wrangler.config.ts) must be "./public", where lyn writes the site`, file)
+		}
 	}
 	if cfg.Assets.NotFound != "404-page" {
 		p.errs.add(`%s: assets.notFoundHandling must be "404-page" so unknown URLs get 404.html with status 404`, file)
