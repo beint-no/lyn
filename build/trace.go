@@ -366,9 +366,9 @@ func locate(html []byte, kind byte, match string) int {
 				switch kind {
 				case findLink:
 					switch a.name {
-					case "href", "src", "action", "poster", "content":
+					case "href", "src", "action", "formaction", "data", "poster", "content":
 						hit = a.val == match
-					case "srcset":
+					case "srcset", "imagesrcset":
 						hit = strings.Contains(a.val, match)
 					}
 				case findClass:

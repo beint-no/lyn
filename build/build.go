@@ -676,7 +676,7 @@ func (b *Builder) dirty(p *Project, old, ns *State, outs []*output, full bool) m
 			bodyChanged[k] = true
 		}
 		for _, sc := range op.Shortcodes {
-			if changedTpl["layouts/shortcodes/"+sc+".html"] {
+			if t := p.tpl.shortcodes[sc]; t == nil || slices.ContainsFunc(t.files, func(id int) bool { return changedTpl[p.tpl.files[id]] }) {
 				bodyChanged[k] = true
 			}
 		}
@@ -724,7 +724,19 @@ func (b *Builder) dirty(p *Project, old, ns *State, outs []*output, full bool) m
 			}
 		}
 	}
-	dataChanged := changedKeys(ns.Data, old.Data)
+	for k := range changedKeys(ns.Data, old.Data) {
+		pathChanged[k] = true
+		_, now := ns.Data[k]
+		_, before := old.Data[k]
+		if now != before {
+			pathChanged["data"] = true
+		}
+	}
+	for i, f := range p.static {
+		if p.staticStamps[i] == "" || old.Files[f] != p.staticStamps[i] {
+			pathChanged["static:"+f] = true
+		}
+	}
 	assetChanged := changedKeys(ns.Assets, old.Assets)
 	staticChanged := len(changedKeys(ns.Statics, old.Statics)) > 0
 	yearChanged := ns.Year != old.Year
@@ -753,22 +765,6 @@ func (b *Builder) dirty(p *Project, old, ns *State, outs []*output, full bool) m
 			any(r.I18n, i18nKeyChanged),
 			r.Year && yearChanged:
 			d[o.path] = true
-			continue
-		}
-		if len(dataChanged) > 0 {
-			for _, k := range r.Reads {
-				matched := false
-				for dk := range dataChanged {
-					if strings.HasPrefix(k, dk+".") || strings.HasPrefix(k, dk+"\x00") || strings.HasPrefix(k, dk+"[") {
-						d[o.path] = true
-						matched = true
-						break
-					}
-				}
-				if matched {
-					break
-				}
-			}
 		}
 	}
 	return d

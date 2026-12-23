@@ -288,7 +288,7 @@ func validHost(h string) bool {
 		tld = l
 	}
 	for i := range len(tld) {
-		if tld[i] >= '0' && tld[i] <= '9' {
+		if !hasPrefixFold(tld, "xn--") && tld[i] >= '0' && tld[i] <= '9' {
 			return false
 		}
 	}

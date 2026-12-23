@@ -1,6 +1,7 @@
 package build
 
 import (
+	"bufio"
 	"bytes"
 	"fmt"
 	stdhtml "html"
@@ -80,12 +81,12 @@ func (h *headingIDs) Generate(value []byte, _ ast.NodeKind) []byte {
 	if id == "" {
 		id = "heading"
 	}
-	if n, ok := h.seen[id]; ok {
-		h.seen[id] = n + 1
-		id = id + "-" + strconv.Itoa(n+1)
-	} else {
-		h.seen[id] = 0
+	base := id
+	for _, taken := h.seen[id]; taken; _, taken = h.seen[id] {
+		h.seen[base]++
+		id = base + "-" + strconv.Itoa(h.seen[base])
 	}
+	h.seen[id] = 0
 	return []byte(id)
 }
 
@@ -191,7 +192,19 @@ func plainText(n ast.Node, src []byte) string {
 		}
 		switch t := c.(type) {
 		case *ast.Text:
-			b.Write(t.Segment.Value(src))
+			v := t.Segment.Value(src)
+			if t.IsRaw() || bytes.IndexByte(v, '\\') < 0 && bytes.IndexByte(v, '&') < 0 {
+				b.Write(v)
+			} else {
+				var buf bytes.Buffer
+				w := bufio.NewWriter(&buf)
+				html.DefaultWriter.Write(w, v)
+				w.Flush()
+				b.WriteString(stdhtml.UnescapeString(buf.String()))
+			}
+			if t.SoftLineBreak() || t.HardLineBreak() {
+				b.WriteByte(' ')
+			}
 		case *ast.String:
 			b.WriteString(stdhtml.UnescapeString(string(t.Value)))
 		}
@@ -213,7 +226,7 @@ func headingID(s string) string {
 	return b.String()
 }
 
-var shortcodeRE = regexp.MustCompile(`\{\{<\s*(/?)\s*([a-z][a-z0-9-]*)((?:\s+[^>]*?)?)\s*>\}\}`)
+var shortcodeRE = regexp.MustCompile(`\{\{<\s*(/?)\s*([a-z][a-z0-9-]*)((?:\s+(?:"(?:[^"\\]|\\.)*"|[^>])*?)?)\s*>\}\}`)
 
 type scCall struct {
 	name  string
@@ -225,6 +238,10 @@ type scCall struct {
 func (r *rctx) content(p *Page, loc string) HTML {
 	if r.rendering == p {
 		fail(loc, "%s reads its own content (Content, TableOfContents, WordCount, ReadingTime or HasFragment) while that content is being rendered, e.g. from a shortcode", p.File)
+	}
+	if r.rendering != nil {
+		r.p.awaitContent(r.rendering, p, loc)
+		defer r.p.awaitContent(r.rendering, nil, loc)
 	}
 	p.contentOnce.Do(func() {
 		cr := &rctx{p: r.p, page: p, site: p.site, rec: &recorder{}, rendering: p}
@@ -244,6 +261,18 @@ func (r *rctx) content(p *Page, loc string) HTML {
 		r.tr.src[unsafe.StringData(string(p.content))] = srcMark{page: p}
 	}
 	return p.content
+}
+
+func (p *Project) awaitContent(from, to *Page, loc string) {
+	p.awaitMu.Lock()
+	defer p.awaitMu.Unlock()
+	from.awaits = to
+	for at := to; at != nil; at = at.awaits {
+		if at == from {
+			from.awaits = nil
+			fail(loc, "%s and %s read each other's content (Content, TableOfContents, WordCount, ReadingTime or HasFragment) from shortcodes", min(from.File, to.File), max(from.File, to.File))
+		}
+	}
 }
 
 func (r *rctx) renderMarkdown(p *Page) (HTML, error) {
@@ -736,6 +765,7 @@ func (ms *mdState) findByURL(u string) *Resource {
 
 func (r *rctx) staticImageSize(urlPath string) (int, int) {
 	key := "/" + strings.TrimPrefix(urlPath, "/")
+	r.rec.path("static:" + key[1:])
 	if v, ok := r.p.staticSizes.Load(key); ok {
 		d := v.([2]int)
 		return d[0], d[1]

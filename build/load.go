@@ -55,6 +55,7 @@ type Project struct {
 	cache          *ContentCache
 	hints          map[string]bool
 	staticOnce     sync.Once
+	awaitMu        sync.Mutex
 	staticIdx      map[string]struct{}
 	outputs        map[string]*output
 	fmOnce         sync.Once

@@ -60,6 +60,7 @@ type Page struct {
 	bodyHash      uint64
 
 	contentOnce sync.Once
+	awaits      *Page
 	content     HTML
 	toc         HTML
 	ids         []string

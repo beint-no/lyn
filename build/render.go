@@ -123,7 +123,9 @@ func (r *recorder) compact() {
 }
 
 func (r *rctx) read(m *yamlite.Map, i int) {
-	if m.ID >= 0 {
+	if m == r.p.data {
+		r.rec.path("data." + m.Keys[i])
+	} else if m.ID >= 0 {
 		r.rec.reads = append(r.rec.reads, uint64(m.ID)<<32|uint64(i))
 	}
 }

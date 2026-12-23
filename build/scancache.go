@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -190,11 +191,21 @@ func (s *scanState) derived(key string, compute func() ([]byte, error)) ([]byte,
 	return data, nil
 }
 
+var cssAngleDeclRE = regexp.MustCompile(`(?i)[;{\s](?:rotate|offset-rotate|offset|font-style|font)\s*:[^;{}]*`)
+var cssZeroAngleRE = regexp.MustCompile(`(?i)\b(0)(deg|grad|rad|turn)\b`)
+var cssKeptAngleRE = regexp.MustCompile(`(?i)([0-9])lyn(deg|grad|rad|turn)\b`)
+
 func (p *Project) minify(mediaType string, src []byte) ([]byte, error) {
 	sum := sum128(src)
 	return p.cache.scan.derived("minified:"+mediaType+":"+hex.EncodeToString(sum[:]), func() ([]byte, error) {
 		var out bytes.Buffer
+		if mediaType == "text/css" {
+			src = cssAngleDeclRE.ReplaceAllFunc(src, func(d []byte) []byte { return cssZeroAngleRE.ReplaceAll(d, []byte("${1}lyn$2")) })
+		}
 		err := minifier.Minify(mediaType, &out, bytes.NewReader(src))
+		if mediaType == "text/css" {
+			return cssKeptAngleRE.ReplaceAll(out.Bytes(), []byte("$1$2")), err
+		}
 		return out.Bytes(), err
 	})
 }

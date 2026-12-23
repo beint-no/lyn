@@ -460,6 +460,12 @@ func (p *Project) check(old, ns *State, files map[string]bool) {
 			target = path.Join("/", path.Dir(src), u)
 		}
 		if isExternal(target) {
+			switch {
+			case hasPrefixFold(target, "http://"):
+				e.add("%s: insecure url(%s); use https://", file, u)
+			case strings.HasPrefix(target, "//"):
+				e.add("%s: protocol-relative url(%s); write https://", file, u)
+			}
 			if hasPrefixFold(target, "https://") && !p.ownHost(hostOf(target)) {
 				h := hostOf(target)
 				usedHosts[h] = true
@@ -536,7 +542,7 @@ func (p *Project) check(old, ns *State, files map[string]bool) {
 		}
 	}
 	for v, file := range varBare {
-		if _, ok := varDefs[v]; !ok && !strings.Contains(js, v) {
+		if _, ok := varDefs[v]; !ok && !css.registered[v] && !strings.Contains(js, v) {
 			e.add("%s: var(%s) has no fallback and %s is never defined; define it or add a fallback%s", file, v, v, suggest(v, keysOf(varDefs)))
 		}
 	}
@@ -882,7 +888,7 @@ func (p *Project) loadRedirects(files map[string]bool) *redirectSet {
 				p.errs.add("static/_redirects:%d: %s is redirected but the page still exists", n, from)
 			}
 		}
-		if !strings.Contains(to, ":splat") && !strings.Contains(to, "*") {
+		if !strings.Contains(to, ":splat") && !strings.Contains(to, "*") && !slices.ContainsFunc(placeholderRE.FindAllString(to, -1), func(p string) bool { return strings.Contains(from, p) }) {
 			if _, ok := rs.targets[to]; !ok {
 				rs.targets[to] = n
 			}

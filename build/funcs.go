@@ -435,22 +435,7 @@ func init() {
 			return b.String()
 		}},
 		"printf": {1, -1, func(s *st, a []any, loc string) any {
-			args := make([]any, len(a)-1)
-			for i, x := range a[1:] {
-				switch t := x.(type) {
-				case string, int, float64, bool:
-					args[i] = t
-				case HTML:
-					args[i] = string(t)
-				default:
-					fail(loc, "printf: cannot format %s", typeName(x))
-				}
-			}
-			out := fmt.Sprintf(toString(a[0], loc), args...)
-			if strings.Contains(out, "%!") {
-				fail(loc, "printf: bad format %q", a[0])
-			}
-			return out
+			return sprintf(toString(a[0], loc), a[1:], loc, "printf")
 		}},
 		"lower":     {1, 1, func(s *st, a []any, loc string) any { return strings.ToLower(toString(a[0], loc)) }},
 		"upper":     {1, 1, func(s *st, a []any, loc string) any { return strings.ToUpper(toString(a[0], loc)) }},
@@ -661,4 +646,26 @@ func truncate(text string, length int) string {
 		}
 	}
 	return text
+}
+
+func sprintf(format string, a []any, loc, name string) string {
+	args := make([]any, len(a))
+	probe := make([]any, len(a))
+	for i, x := range a {
+		switch t := x.(type) {
+		case string:
+			args[i], probe[i] = t, ""
+		case HTML:
+			args[i], probe[i] = string(t), ""
+		case int, float64, bool:
+			args[i], probe[i] = t, t
+		default:
+			fail(loc, "%s: cannot format %s", name, typeName(x))
+		}
+	}
+	out := fmt.Sprintf(format, args...)
+	if strings.Contains(out, "%!") && strings.Contains(fmt.Sprintf(strings.ReplaceAll(format, "%%", ""), probe...), "%!") {
+		fail(loc, "%s: bad format %q", name, format)
+	}
+	return out
 }
