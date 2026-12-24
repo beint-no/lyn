@@ -189,8 +189,7 @@ func TestAccepts(t *testing.T) {
 			edit(t, d, "content/nb/guider/lonn/index.md", "Lønn kjøres", "## A\n\n### B\n\n## C\n\nLønn kjøres")
 		}},
 		{"worker configuration and external hosts", func(t *testing.T, d string) {
-			write(t, d, "cloudflare.config.ts", `export default ({ mode }: { mode?: string }) => ({ worker: { name: "example", entrypoint: "worker.js", workersDev: false, previewUrls: false, domains: mode === "ci" ? [] : ["example.no"], assets: { notFoundHandling: "404-page", runWorkerFirst: ["/submit", "/api/*"] } } });`)
-			write(t, d, "wrangler.config.ts", `export default { assetsDirectory: "./public" };`)
+			write(t, d, workerFile, workerConfig)
 			write(t, d, "worker.js", `export default { fetch(request) { const { pathname } = new URL(request.url); if (pathname === "/api/ping") { return new Response("ok"); } return new Response("sent"); } };`)
 			edit(t, d, "site.yml", "pageParams:", "externalHosts: [www.youtube-nocookie.com, app.example.no]\npageParams:")
 			edit(t, d, "layouts/about.html", "<h1>", `<iframe src="https://www.youtube-nocookie.com/embed/x" title="Film"></iframe><form class="form" action="https://app.example.no/signup" method="post"><label for="navn">Navn</label><input class="input" id="navn" name="navn"><input class="input" name="sok" type="search" title="Søk"><input name="t" type="hidden" value="1"></form><p class="more" lang="en">Hello</p><h1>`)
@@ -671,59 +670,49 @@ func TestFailures(t *testing.T) {
 			edit(t, d, "layouts/base.html", `<link rel="icon"`, `<script src="/app.js" defer></script><link rel="icon"`)
 		}, "static/app.js: file is 171 KB, over the 150 KB budget"},
 		{"worker on workers.dev", func(t *testing.T, d string) {
-			write(t, d, "cloudflare.config.ts", strings.Replace(`export default ({ mode }: { mode?: string }) => ({ worker: { name: "example", entrypoint: "worker.js", workersDev: false, previewUrls: false, domains: mode === "ci" ? [] : ["example.no"], assets: { notFoundHandling: "404-page", runWorkerFirst: ["/submit", "/api/*"] } } });`, "workersDev: false", "workersDev: true", 1))
-			write(t, d, "wrangler.config.ts", `export default { assetsDirectory: "./public" };`)
+			write(t, d, workerFile, strings.Replace(workerConfig, "workers_dev = false", "workers_dev = true", 1))
 			write(t, d, "worker.js", `export default { fetch(request) { const { pathname } = new URL(request.url); if (pathname === "/api/ping") { return new Response("ok"); } return new Response("sent"); } };`)
-		}, "set workersDev: false"},
+		}, "set workers_dev = false"},
 		{"worker preview urls", func(t *testing.T, d string) {
-			write(t, d, "cloudflare.config.ts", strings.Replace(`export default ({ mode }: { mode?: string }) => ({ worker: { name: "example", entrypoint: "worker.js", workersDev: false, previewUrls: false, domains: mode === "ci" ? [] : ["example.no"], assets: { notFoundHandling: "404-page", runWorkerFirst: ["/submit", "/api/*"] } } });`, "previewUrls: false, ", "", 1))
-			write(t, d, "wrangler.config.ts", `export default { assetsDirectory: "./public" };`)
+			write(t, d, workerFile, strings.Replace(workerConfig, "preview_urls = false\n", "", 1))
 			write(t, d, "worker.js", `export default { fetch(request) { const { pathname } = new URL(request.url); if (pathname === "/api/ping") { return new Response("ok"); } return new Response("sent"); } };`)
-		}, "set previewUrls: false"},
+		}, "set preview_urls = false"},
 		{"worker route for another host", func(t *testing.T, d string) {
-			write(t, d, "cloudflare.config.ts", strings.Replace(`export default ({ mode }: { mode?: string }) => ({ worker: { name: "example", entrypoint: "worker.js", workersDev: false, previewUrls: false, domains: mode === "ci" ? [] : ["example.no"], assets: { notFoundHandling: "404-page", runWorkerFirst: ["/submit", "/api/*"] } } });`, `["example.no"]`, `["example.com"]`, 1))
-			write(t, d, "wrangler.config.ts", `export default { assetsDirectory: "./public" };`)
+			write(t, d, workerFile, strings.Replace(workerConfig, `["example.no"]`, `["example.com"]`, 1))
 			write(t, d, "worker.js", `export default { fetch(request) { const { pathname } = new URL(request.url); if (pathname === "/api/ping") { return new Response("ok"); } return new Response("sent"); } };`)
 		}, "no route for example.no"},
 		{"worker not found handling", func(t *testing.T, d string) {
-			write(t, d, "cloudflare.config.ts", strings.Replace(`export default ({ mode }: { mode?: string }) => ({ worker: { name: "example", entrypoint: "worker.js", workersDev: false, previewUrls: false, domains: mode === "ci" ? [] : ["example.no"], assets: { notFoundHandling: "404-page", runWorkerFirst: ["/submit", "/api/*"] } } });`, `"404-page"`, `"single-page-application"`, 1))
-			write(t, d, "wrangler.config.ts", `export default { assetsDirectory: "./public" };`)
+			write(t, d, workerFile, strings.Replace(workerConfig, `"404-page"`, `"single-page-application"`, 1))
 			write(t, d, "worker.js", `export default { fetch(request) { const { pathname } = new URL(request.url); if (pathname === "/api/ping") { return new Response("ok"); } return new Response("sent"); } };`)
-		}, `assets.notFoundHandling must be "404-page"`},
+		}, `assets.not_found_handling must be "404-page"`},
 		{"endpoint the worker never sees", func(t *testing.T, d string) {
-			write(t, d, "cloudflare.config.ts", strings.Replace(`export default ({ mode }: { mode?: string }) => ({ worker: { name: "example", entrypoint: "worker.js", workersDev: false, previewUrls: false, domains: mode === "ci" ? [] : ["example.no"], assets: { notFoundHandling: "404-page", runWorkerFirst: ["/submit", "/api/*"] } } });`, `["/submit", "/api/*"]`, `["/api/*"]`, 1))
-			write(t, d, "wrangler.config.ts", `export default { assetsDirectory: "./public" };`)
+			write(t, d, workerFile, strings.Replace(workerConfig, `["/submit", "/api/*"]`, `["/api/*"]`, 1))
 			write(t, d, "worker.js", `export default { fetch(request) { const { pathname } = new URL(request.url); if (pathname === "/api/ping") { return new Response("ok"); } return new Response("sent"); } };`)
-		}, "assets.runWorkerFirst does not cover /submit"},
+		}, "assets.run_worker_first does not cover /submit"},
 		{"api route the worker never sees", func(t *testing.T, d string) {
-			write(t, d, "cloudflare.config.ts", strings.Replace(`export default ({ mode }: { mode?: string }) => ({ worker: { name: "example", entrypoint: "worker.js", workersDev: false, previewUrls: false, domains: mode === "ci" ? [] : ["example.no"], assets: { notFoundHandling: "404-page", runWorkerFirst: ["/submit", "/api/*"] } } });`, `["/submit", "/api/*"]`, `["/submit"]`, 1))
-			write(t, d, "wrangler.config.ts", `export default { assetsDirectory: "./public" };`)
+			write(t, d, workerFile, strings.Replace(workerConfig, `["/submit", "/api/*"]`, `["/submit"]`, 1))
 			write(t, d, "worker.js", `export default { fetch(request) { const { pathname } = new URL(request.url); if (pathname === "/api/ping") { return new Response("ok"); } return new Response("sent"); } };`)
-		}, "assets.runWorkerFirst does not cover /api/ping"},
+		}, "assets.run_worker_first does not cover /api/ping"},
 		{"endpoints without a worker", func(t *testing.T, d string) {
-			write(t, d, "cloudflare.config.ts", strings.Replace(`export default ({ mode }: { mode?: string }) => ({ worker: { name: "example", entrypoint: "worker.js", workersDev: false, previewUrls: false, domains: mode === "ci" ? [] : ["example.no"], assets: { notFoundHandling: "404-page", runWorkerFirst: ["/submit", "/api/*"] } } });`, `entrypoint: "worker.js", `, ``, 1))
-			write(t, d, "wrangler.config.ts", `export default { assetsDirectory: "./public" };`)
+			write(t, d, workerFile, strings.NewReplacer("main = \"worker.js\"\n", "", `run_worker_first = ["/submit", "/api/*"]`, "").Replace(workerConfig))
 			write(t, d, "worker.js", `export default { fetch(request) { const { pathname } = new URL(request.url); if (pathname === "/api/ping") { return new Response("ok"); } return new Response("sent"); } };`)
 		}, "there is no main Worker to answer them"},
 		{"api route excluded from the worker", func(t *testing.T, d string) {
-			write(t, d, "cloudflare.config.ts", `export default { worker: { name: "example", entrypoint: "worker.js", workersDev: false, previewUrls: false, triggers: [{ type: "fetch", pattern: "example.no/*", zone: "example.no" }], assets: { notFoundHandling: "404-page", runWorkerFirst: ["/submit", "/api/*", "!/api/private/*"] } } };`)
-			write(t, d, "wrangler.config.ts", `export default { assetsDirectory: "./public" };`)
+			write(t, d, workerFile, strings.NewReplacer(`domains = ["example.no"]`, `routes = [{ pattern = "example.no/*", zone_name = "example.no" }]`, `"/api/*"]`, `"/api/*", "!/api/private/*"]`).Replace(workerConfig))
 			write(t, d, "worker.js", `export default { fetch(request) { const { pathname } = new URL(request.url); if (pathname === "/api/private/ping") return new Response("ok"); return new Response("sent"); } };`)
-		}, "assets.runWorkerFirst does not cover /api/private/ping"},
+		}, "assets.run_worker_first does not cover /api/private/ping"},
 		{"worker assets directory", func(t *testing.T, d string) {
-			write(t, d, "cloudflare.config.ts", `export default ({ mode }: { mode?: string }) => ({ worker: { name: "example", entrypoint: "worker.js", workersDev: false, previewUrls: false, domains: mode === "ci" ? [] : ["example.no"], assets: { notFoundHandling: "404-page", runWorkerFirst: ["/submit", "/api/*"] } } });`)
-			write(t, d, "wrangler.config.ts", strings.Replace(`export default { assetsDirectory: "./public" };`, "./public", "./dist", 1))
+			write(t, d, workerFile, strings.Replace(workerConfig, "./public", "./dist", 1))
 			write(t, d, "worker.js", `export default { fetch(request) { const { pathname } = new URL(request.url); if (pathname === "/api/ping") { return new Response("ok"); } return new Response("sent"); } };`)
-		}, "assetsDirectory (wrangler.config.ts) must be"},
+		}, "assets.directory must be"},
 		{"worker config that does not evaluate", func(t *testing.T, d string) {
-			write(t, d, "cloudflare.config.ts", `export default ({ mode }: { mode?: string }) => ({ worker: { name: "example", entrypoint: "worker.js", workersDev: false, previewUrls: false, domains: mode === "ci" ? [] : ["example.no"], assets: { notFoundHandling: "404-page", runWorkerFirst: ["/submit", "/api/*"] } } });`+" syntax error (")
-			write(t, d, "wrangler.config.ts", `export default { assetsDirectory: "./public" };`)
+			write(t, d, workerFile, workerConfig+"= broken")
 			write(t, d, "worker.js", `export default { fetch(request) { const { pathname } = new URL(request.url); if (pathname === "/api/ping") { return new Response("ok"); } return new Response("sent"); } };`)
-		}, "parse cloudflare.config.ts"},
-		{"wrangler config instead of cf", func(t *testing.T, d string) {
+		}, "sky.toml: toml:"},
+		{"wrangler config instead of sky", func(t *testing.T, d string) {
 			write(t, d, "wrangler.jsonc", `{"name": "example", "workers_dev": false, "preview_urls": false, "routes": [{"pattern": "example.no", "custom_domain": true}], "assets": {"directory": "./public", "not_found_handling": "404-page", "run_worker_first": ["/submit", "/api/*"]}, "main": "worker.js"}`)
 			write(t, d, "worker.js", `export default { fetch(request) { const { pathname } = new URL(request.url); if (pathname === "/api/ping") { return new Response("ok"); } return new Response("sent"); } };`)
-		}, "wrangler.jsonc: lyn checks the Worker in cloudflare.config.ts"},
+		}, "wrangler.jsonc: lyn checks the Worker in sky.toml"},
 		{"title too long", func(t *testing.T, d string) {
 			edit(t, d, "content/nb/guider/mva/index.md", "title: Slik fungerer mva\n", "title: Slik fungerer mva\nseoTitle: "+strings.Repeat("mva ", 23)+"\n")
 		}, "content/nb/guider/mva/index.md:3: <title> is 91 characters"},

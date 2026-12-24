@@ -1,7 +1,7 @@
 github.com/BurntSushi/toml v1.6.0 h1:dRaEfpa2VI55EwlIW72hMRHdWouJeRF7TPYhI+AUQjk=
 github.com/BurntSushi/toml v1.6.0/go.mod h1:ukJfTF/6rtPPRCnwkur4qwRxa8vTRFBF0uk2lLoLwho=
-github.com/beint-no/sky v1.0.0 h1:OJpHer4AMA5lgOzERjZaYk2icA7OZMzxNG8+YQ2bEf8=
-github.com/beint-no/sky v1.0.0/go.mod h1:d3aPcxudjgF7FFrGWxczj3/qbMjcnkdHZAf+Np0RCiI=
+github.com/beint-no/sky v1.1.0 h1:I7TuAuZgF1Co9JmET805ZY6gnrZ/JadzU/Zkqovy/Qw=
+github.com/beint-no/sky v1.1.0/go.mod h1:d3aPcxudjgF7FFrGWxczj3/qbMjcnkdHZAf+Np0RCiI=
 github.com/tdewolff/minify/v2 v2.25.0 h1:RDGc2ypqgM/fwapxPFWXFicyfL5MK0s1Ky3rV8mNjZs=
 github.com/tdewolff/minify/v2 v2.25.0/go.mod h1:hMx0xVg/szOA9PLvUn+GQuF8HbfEtP7Jxh3r7B7ZOTg=
 github.com/tdewolff/parse/v2 v2.25.0 h1:a5gjBNi5lNyrtUxM3Npxqm/BsFCtJ7LwPQJkmLUDFeE=
