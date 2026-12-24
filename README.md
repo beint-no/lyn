@@ -303,14 +303,11 @@ build, as does a rule for `/_assets/`.
 
 ## Cloudflare Worker configuration
 
-When the site folder has a `cloudflare.config.ts` (the `cf` CLI's configuration), lyn evaluates
-it with Node (`node` on `PATH` and the site's npm dependencies installed) together with
-`wrangler.config.ts`, and checks it: `workersDev: false`, `previewUrls: false`,
-`assetsDirectory: "./public"` in `wrangler.config.ts`, `assets.notFoundHandling: "404-page"` and
-the `baseURL` host in `domains` (or a fetch trigger pattern). `entrypoint` must be a path string.
-A `wrangler.jsonc` fails the build; convert it with `npx cf migrate`.
-`endpoints` need a main Worker (`entrypoint`), and unless `assets.runWorkerFirst` is `true` it
-must cover every endpoint and every `/api/`
+When the site folder has a [`sky.toml`](https://github.com/beint-no/sky), lyn checks it:
+`workers_dev = false`, `preview_urls = false`, `assets.directory = "./public"`,
+`assets.not_found_handling = "404-page"` and the `baseURL` host in `domains` or `routes`.
+Other Worker configuration files fail the build. `endpoints` need a Worker (`main`), and unless
+`assets.run_worker_first` is `true` it must cover every endpoint and every `/api/`
 path the Worker scripts compare `pathname` with; an uncovered path would get the 404
 page (or 405 for a form post) without reaching the Worker.
 Path patterns support `*` across path segments; a matching `!` exclusion always
