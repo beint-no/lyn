@@ -2,7 +2,7 @@ package build
 
 import (
 	"bytes"
-	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"io"
@@ -11,6 +11,7 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -88,14 +89,13 @@ func (p *Project) loadData() error {
 }
 
 func parseJSON(src []byte) (any, error) {
-	dec := json.NewDecoder(bytes.NewReader(src))
-	dec.UseNumber()
+	dec := jsontext.NewDecoder(bytes.NewReader(src), jsontext.AllowDuplicateNames(true))
 	lines := newlineIndex(src)
 	v, err := jsonValue(dec, lines)
 	if err != nil {
 		return nil, err
 	}
-	if _, err := dec.Token(); err != io.EOF {
+	if _, err := dec.ReadToken(); err != io.EOF {
 		return nil, fmt.Errorf("%d: unexpected data after the top-level value", lineAt(lines, dec.InputOffset()))
 	}
 	return v, nil
@@ -116,63 +116,60 @@ func lineAt(idx []int64, off int64) int {
 	return n + 1
 }
 
-func jsonValue(dec *json.Decoder, lines []int64) (any, error) {
+func jsonValue(dec *jsontext.Decoder, lines []int64) (any, error) {
 	at := func() int { return lineAt(lines, dec.InputOffset()) }
-	tok, err := dec.Token()
-	if err != nil {
-		if se, ok := errors.AsType[*json.SyntaxError](err); ok {
-			return nil, fmt.Errorf("%d: %v", lineAt(lines, se.Offset), err)
+	fail := func(err error) error {
+		if se, ok := errors.AsType[*jsontext.SyntacticError](err); ok {
+			return fmt.Errorf("%d: %v", lineAt(lines, se.ByteOffset), se.Err)
 		}
-		return nil, fmt.Errorf("%d: %v", at(), err)
+		return fmt.Errorf("%d: %v", at(), err)
 	}
-	switch t := tok.(type) {
-	case json.Delim:
-		switch t {
-		case '{':
-			m := yamlite.NewMap()
-			for dec.More() {
-				kt, err := dec.Token()
-				if err != nil {
-					return nil, fmt.Errorf("%d: %v", at(), err)
-				}
-				k := kt.(string)
-				line := at()
-				v, err := jsonValue(dec, lines)
-				if err != nil {
-					return nil, err
-				}
-				if !m.Set(k, v, line) {
-					return nil, fmt.Errorf("%d: duplicate key %q", line, k)
-				}
+	tok, err := dec.ReadToken()
+	if err != nil {
+		return nil, fail(err)
+	}
+	switch tok.Kind() {
+	case '{':
+		m := yamlite.NewMap()
+		for dec.PeekKind() != '}' {
+			name, err := dec.ReadToken()
+			if err != nil {
+				return nil, fail(err)
 			}
-			dec.Token()
-			return m, nil
-		case '[':
-			out := []any{}
-			for dec.More() {
-				v, err := jsonValue(dec, lines)
-				if err != nil {
-					return nil, err
-				}
-				out = append(out, v)
+			k, line := name.String(), at()
+			v, err := jsonValue(dec, lines)
+			if err != nil {
+				return nil, err
 			}
-			dec.Token()
-			return out, nil
+			if !m.Set(k, v, line) {
+				return nil, fmt.Errorf("%d: duplicate key %q", line, k)
+			}
 		}
-	case string:
-		return t, nil
-	case bool:
-		return t, nil
-	case json.Number:
-		if n, err := t.Int64(); err == nil {
+		_, err := dec.ReadToken()
+		return m, err
+	case '[':
+		out := []any{}
+		for dec.PeekKind() != ']' {
+			v, err := jsonValue(dec, lines)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, v)
+		}
+		_, err := dec.ReadToken()
+		return out, err
+	case '"':
+		return tok.String(), nil
+	case 't', 'f':
+		return tok.Bool(), nil
+	case '0':
+		number := tok.String()
+		if n, err := strconv.ParseInt(number, 10, 64); err == nil {
 			return int(n), nil
 		}
-		f, err := t.Float64()
-		return f, err
-	case nil:
-		return nil, fmt.Errorf("%d: null is not allowed; omit the key", at())
+		return strconv.ParseFloat(number, 64)
 	}
-	return nil, fmt.Errorf("%d: unexpected token", at())
+	return nil, fmt.Errorf("%d: null is not allowed; omit the key", at())
 }
 
 func (p *Project) loadAssets() error {

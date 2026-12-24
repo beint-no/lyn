@@ -2,7 +2,8 @@ package build
 
 import (
 	"bytes"
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"fmt"
 	"html"
 	"net/url"
@@ -943,7 +944,7 @@ func (s *Scan) imageLinks(v any, image bool) {
 }
 
 func (s *Scan) checkJSONLD(body []byte) string {
-	if json.Valid(body) && plainJSONLD(body) {
+	if jsontext.Value(body).IsValid() && plainJSONLD(body) {
 		return ""
 	}
 	var v any

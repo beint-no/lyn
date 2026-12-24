@@ -24,6 +24,8 @@ Connection hints (`preconnect` and `dns-prefetch`) declare hosts without fetchin
 a resource. They still require allowed external hosts and cannot keep a file in use.
 
 Install or update with `go install github.com/beint-no/lyn/cmd/lyn@latest`.
+The [releases](https://github.com/beint-no/lyn/releases) have macOS and Linux binaries with
+checksums, which CI should use instead of compiling lyn.
 
 ## Site layout
 
