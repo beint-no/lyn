@@ -17,12 +17,12 @@ jobs:
         run: |
           for target in darwin/arm64 linux/amd64 linux/arm64; do
             CGO_ENABLED=0 GOOS="${target%/*}" GOARCH="${target#*/}" \
-              go build -trimpath -ldflags '-s -w' -o "dist/lyn-${target%/*}-${target#*/}" ./cmd/lyn
+              go build -trimpath -ldflags '-s -w' -o "$RUNNER_TEMP/lyn-${target%/*}-${target#*/}" ./cmd/lyn
           done
-          cd dist
+          cd "$RUNNER_TEMP"
           test "$(./lyn-linux-amd64 version)" = "$GITHUB_REF_NAME"
           sha256sum lyn-* > SHA256SUMS
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" "$RUNNER_TEMP"/lyn-* "$RUNNER_TEMP/SHA256SUMS" --verify-tag --generate-notes
