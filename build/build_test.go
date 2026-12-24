@@ -605,8 +605,11 @@ func TestFailures(t *testing.T) {
 			edit(t, d, "layouts/about.html", "<h1>", `<script type="application/ld+json">[{"@context":"https://schema.org"},42]</script><h1>`)
 		}, "JSON-LD must be an object or a list of objects"},
 		{"json-ld context required on each object", func(t *testing.T, d string) {
-			edit(t, d, "layouts/about.html", "<h1>", `<script type="application/ld+json">[{"@context":"https://schema.org","@context":"https://schema.org"},{"name":"X"}]</script><h1>`)
+			edit(t, d, "layouts/about.html", "<h1>", `<script type="application/ld+json">[{"@context":"https://schema.org","name":"@context"},{"name":"X"}]</script><h1>`)
 		}, `JSON-LD needs "@context"`},
+		{"JSON-LD with a repeated name", func(t *testing.T, d string) {
+			edit(t, d, "layouts/about.html", "<h1>", `<script type="application/ld+json">[{"@context":"https://schema.org","@context":"https://schema.org"}]</script><h1>`)
+		}, `duplicate object member name "@context"`},
 		{"escaped blank json-ld value", func(t *testing.T, d string) {
 			edit(t, d, "layouts/about.html", "<h1>", `<script type="application/ld+json">{"@context":"https://schema.org","name":"\u0020\t"}</script><h1>`)
 		}, "JSON-LD value .name is empty"},
