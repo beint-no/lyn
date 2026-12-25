@@ -1,24 +1,10 @@
 # lyn
 
-Opinionated static site generator for the gtm sites. README.md is
-the user reference; keep it in sync with behaviour.
+Opinionated static site generator for gtm sites. Keep `README.md` in sync with behavior.
 
-* Go, current toolchain only (`go.mod` currently tracks `go 1.28rc1` until
-  `1.28.0` ships): when Go ships a release, set the `go` directive in `go.mod`
-  to it, run `go get -u ./...` and `go mod tidy`, and release lyn. No
-  compatibility code for older Go. Dependencies: `sky`, `goldmark`, `tdewolff`
-  minify/parse, `x/image`, `x/text`. Add others only with a measured reason.
-* One way to do each thing. Do not add options, flags, config keys, alternative
-  formats or fallbacks. A missing capability is added as the single obvious
-  mechanism and documented in README.md.
-* Anything broken or unused fails the build. New features come with the checks
-  that keep them from rotting, plus a case in `build/build_test.go` TestFailures.
-* Incremental correctness: any new input a template can read must be recorded
-  by the recorder (`build/render.go`) and invalidated in `Builder.dirty`. Add a
-  mutation to the randomized equivalence tests for it.
-* For build pipeline changes, compare repeated runs of the same lyn benchmarks
-  before and after the change as described in README.md. Investigate regressions
-  in time, allocations or work performed. Keep benchmarks manual. Use
-  deterministic work counts for CI regression tests. Never gate CI on timing.
-* No comments in code. `gofmt`, `go vet ./...` and `go test ./...` must pass
-  before committing.
+- Track the current Go toolchain (`go 1.28rc1` until `1.28.0` ships): bump `go.mod`, run `go get -u ./... && go mod tidy`, and release `lyn`. No compatibility code for older Go. Dependencies: `sky`, `goldmark`, `tdewolff` minify/parse, `x/image`, `x/text` (add others only with a measured reason).
+- One way per task: no extra options, flags, config keys, formats, or fallbacks; document any new mechanism in `README.md`.
+- Fail the build on anything broken or unused; pair every new feature with rot-prevention checks and a case in `build/build_test.go` (`TestFailures`).
+- Incremental correctness: record every new template-readable input in `build/render.go`, invalidate it in `Builder.dirty`, and add a mutation to the randomized equivalence tests.
+- Pipeline changes: compare repeated manual runs of the `README.md` benchmarks before/after; investigate time, allocation, or work regressions. Keep CI regression tests on deterministic work counts, never wall-clock timing.
+- No comments in Go code. Require `gofmt`, `go vet ./...`, and `go test ./...` before committing.
