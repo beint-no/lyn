@@ -301,16 +301,23 @@ func (p *Project) check(old, ns *State, files map[string]bool) {
 		})
 	}
 	wg.Wait()
+	linkedN := 0
+	for _, part := range linkedParts {
+		linkedN += len(part)
+	}
+	maps.Grow(linked, linkedN)
 	for _, part := range linkedParts {
 		for k := range part {
 			linked[k] = true
 		}
 	}
-	navigation := map[string][]string{}
+	navN := 0
 	for _, part := range navigationParts {
-		for from, targets := range part {
-			navigation[from] = targets
-		}
+		navN += len(part)
+	}
+	navigation := make(map[string][]string, navN)
+	for _, part := range navigationParts {
+		maps.Copy(navigation, part)
 	}
 	reachable := map[string]bool{}
 	var queue []string
@@ -894,6 +901,9 @@ func (p *Project) loadRedirects(files map[string]bool) *redirectSet {
 			}
 		}
 	}
+	if err := sc.Err(); err != nil {
+		p.errs.add("static/_redirects: %v", err)
+	}
 	return rs
 }
 
@@ -930,7 +940,7 @@ func (p *Project) workerScripts() []workerScript {
 			continue
 		}
 		out = append(out, workerScript{f, b})
-		for _, m := range importRE.FindAllStringSubmatch(string(b), -1) {
+		for m := range importRE.AllStringSubmatch(string(b)) {
 			rel := m[1] + m[2]
 			if strings.HasSuffix(rel, ".js") || strings.HasSuffix(rel, ".mjs") {
 				queue = append(queue, filepath.Join(filepath.Dir(f), rel))
@@ -1063,8 +1073,8 @@ func (x *siblingIndex) dir(base, rel string) (string, bool) {
 
 func (x *siblingIndex) file(base, rel string) bool {
 	dir, name := "", rel
-	if i := strings.LastIndexByte(rel, '/'); i >= 0 {
-		dir, name = rel[:i], rel[i+1:]
+	if before, after, ok0 := strings.CutLast(rel, "/"); ok0 {
+		dir, name = before, after
 		if dir == "" {
 			return false
 		}

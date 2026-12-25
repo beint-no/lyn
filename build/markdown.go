@@ -689,7 +689,7 @@ func svgSize(data []byte) (int, int) {
 	tag := svgTagRE.Find(data)
 	var w, h float64
 	var vb []float64
-	for _, m := range svgAttrRE.FindAllSubmatch(tag, -1) {
+	for m := range svgAttrRE.AllSubmatch(tag) {
 		v := strings.TrimSuffix(string(m[2]), "px")
 		switch string(m[1]) {
 		case "width":

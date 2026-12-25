@@ -416,7 +416,7 @@ var verbRE = regexp.MustCompile(`%(?:\[\d+\])?[-+#0]*\d*(?:\.\d+)?[sdvqfxXeEgGtc
 
 func formatVerbs(s string) []string {
 	var out []string
-	for _, v := range verbRE.FindAllString(s, -1) {
+	for v := range verbRE.AllString(s) {
 		if v != "%%" {
 			out = append(out, v)
 		}
@@ -788,11 +788,11 @@ func (p *Project) loadContent() error {
 }
 
 func parentDir(d string) string {
-	i := strings.LastIndexByte(d, '/')
-	if i < 0 {
+	before, _, ok := strings.CutLast(d, "/")
+	if !ok {
 		return ""
 	}
-	return d[:i]
+	return before
 }
 
 func parentPath(p string) string {
