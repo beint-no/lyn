@@ -314,6 +314,27 @@ func endTag(c hctx) hctx {
 
 func indexFold(s, sub []byte) int {
 	n := len(sub)
+	if n == 0 {
+		return 0
+	}
+	if n > len(s) {
+		return -1
+	}
+	c0 := sub[0]
+	if c0 < 0x80 && !(c0 >= 'a' && c0 <= 'z' || c0 >= 'A' && c0 <= 'Z') {
+		for i := 0; i+n <= len(s); {
+			rel := bytes.IndexByte(s[i:len(s)-n+1], c0)
+			if rel < 0 {
+				return -1
+			}
+			pos := i + rel
+			if bytes.EqualFold(s[pos:pos+n], sub) {
+				return pos
+			}
+			i = pos + 1
+		}
+		return -1
+	}
 	for i := 0; i+n <= len(s); i++ {
 		if bytes.EqualFold(s[i:i+n], sub) {
 			return i

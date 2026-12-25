@@ -54,7 +54,8 @@ func (p *Project) checkHeaders(files map[string]bool) {
 			p.errs.add("static/_headers:%d: rule %s sets no headers; add indented \"Name: value\" lines or remove it", ruleLine, rule)
 		}
 	}
-	for n, line := range strings.Split(string(b), "\n") {
+	n := 0
+	for line := range strings.SplitSeq(string(b), "\n") {
 		n++
 		trim := strings.TrimSpace(line)
 		switch {

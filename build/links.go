@@ -53,7 +53,6 @@ func (p *Project) checkExternal(records map[string]*OutRecord) {
 					slots <- struct{}{}
 					status, err := fetchStatus(client, u)
 					<-slots
-					var dns *net.DNSError
 					switch {
 					case err == nil && status < 300:
 					case err == nil && (status == http.StatusNotFound || status == http.StatusGone):
@@ -63,7 +62,7 @@ func (p *Project) checkExternal(records map[string]*OutRecord) {
 						for _, use := range uses[u] {
 							p.report(at{out: use.out}, findLink, use.link, "external link %s answers %d; link to a page that exists or remove the link", use.link, status)
 						}
-					case errors.As(err, &dns) && dns.IsNotFound:
+					case isNotFoundDNS(err):
 						mu.Lock()
 						broken++
 						mu.Unlock()
@@ -95,9 +94,13 @@ func pageOf(out string) string {
 	return "/" + strings.TrimSuffix(out, "index.html")
 }
 
+func isNotFoundDNS(err error) bool {
+	dns, ok := errors.AsType[*net.DNSError](err)
+	return ok && dns.IsNotFound
+}
+
 func shortError(err error) string {
-	var ne net.Error
-	if errors.As(err, &ne) && ne.Timeout() {
+	if ne, ok := errors.AsType[net.Error](err); ok && ne.Timeout() {
 		return "timed out"
 	}
 	msg := err.Error()
@@ -118,8 +121,7 @@ func fetchStatus(client *http.Client, u string) (int, error) {
 		if err == nil && status != http.StatusTooManyRequests && status < 500 {
 			break
 		}
-		var dns *net.DNSError
-		if errors.As(err, &dns) && dns.IsNotFound {
+		if isNotFoundDNS(err) {
 			break
 		}
 	}

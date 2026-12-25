@@ -895,9 +895,18 @@ func (p *Project) loadRedirects(files map[string]bool) *redirectSet {
 				p.errs.add("static/_redirects:%d: %s is redirected but the page still exists", n, from)
 			}
 		}
-		if !strings.Contains(to, ":splat") && !strings.Contains(to, "*") && !slices.ContainsFunc(placeholderRE.FindAllString(to, -1), func(p string) bool { return strings.Contains(from, p) }) {
-			if _, ok := rs.targets[to]; !ok {
-				rs.targets[to] = n
+		if !strings.Contains(to, ":splat") && !strings.Contains(to, "*") {
+			hasPlaceholder := false
+			for ph := range placeholderRE.AllString(to) {
+				if strings.Contains(from, ph) {
+					hasPlaceholder = true
+					break
+				}
+			}
+			if !hasPlaceholder {
+				if _, ok := rs.targets[to]; !ok {
+					rs.targets[to] = n
+				}
 			}
 		}
 	}
