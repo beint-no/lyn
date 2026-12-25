@@ -318,8 +318,8 @@ func markdownLine(pg *Page, words []string) int {
 	if len(tokens) == 0 {
 		return 0
 	}
-	best, bestScore := 0, 0
-	for n, line := range bytes.Split(body, []byte("\n")) {
+	best, bestScore, n := 0, 0, 0
+	for line := range bytes.SplitSeq(body, []byte("\n")) {
 		score := 0
 		for _, t := range tokens {
 			if bytes.Contains(line, []byte(t)) {
@@ -329,6 +329,7 @@ func markdownLine(pg *Page, words []string) int {
 		if score > bestScore {
 			best, bestScore = n, score
 		}
+		n++
 	}
 	if bestScore < min(2, len(tokens)) {
 		return 0
@@ -341,13 +342,15 @@ func (p *Project) frontMatterLine(pg *Page, key string) int {
 	if err != nil {
 		return 0
 	}
-	for n, line := range bytes.Split(b, []byte("\n")) {
+	n := 0
+	for line := range bytes.SplitSeq(b, []byte("\n")) {
 		if n > 0 && bytes.Equal(bytes.TrimSpace(line), []byte("---")) {
 			return 0
 		}
 		if bytes.HasPrefix(line, []byte(key+":")) {
 			return n + 1
 		}
+		n++
 	}
 	return 0
 }
