@@ -472,10 +472,10 @@ func scanHTML(b []byte) Scan {
 			}
 		}
 		if style != "" {
-			for _, m := range varDefRE.FindAllStringSubmatch(style, -1) {
+			for m := range varDefRE.AllStringSubmatch(style) {
 				s.VarDefs = append(s.VarDefs, m[1])
 			}
-			for _, m := range varUseRE.FindAllStringSubmatch(style, -1) {
+			for m := range varUseRE.AllStringSubmatch(style) {
 				s.VarUses = append(s.VarUses, m[1])
 				if m[2] == ")" {
 					s.VarBare = append(s.VarBare, m[1])

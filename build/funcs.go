@@ -464,14 +464,14 @@ func init() {
 		}},
 		"findRE": {2, 2, func(s *st, a []any, loc string) any {
 			var out []any
-			for _, m := range regex(toString(a[0], loc), loc).FindAllString(toString(a[1], loc), -1) {
+			for m := range regex(toString(a[0], loc), loc).AllString(toString(a[1], loc)) {
 				out = append(out, m)
 			}
 			return out
 		}},
 		"findRESubmatch": {2, 2, func(s *st, a []any, loc string) any {
 			var out []any
-			for _, m := range regex(toString(a[0], loc), loc).FindAllStringSubmatch(toString(a[1], loc), -1) {
+			for m := range regex(toString(a[0], loc), loc).AllStringSubmatch(toString(a[1], loc)) {
 				groups := make([]any, len(m))
 				for i, g := range m {
 					groups[i] = g

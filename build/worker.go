@@ -68,7 +68,7 @@ func (p *Project) checkWorker() {
 	}
 	needed := slices.Clone(p.endpoints)
 	for _, s := range p.workerScripts() {
-		for _, m := range workerRouteRE.FindAllSubmatch(s.data, -1) {
+		for m := range workerRouteRE.AllSubmatch(s.data) {
 			needed = append(needed, string(m[1])+string(m[2]))
 		}
 	}

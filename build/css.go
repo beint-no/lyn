@@ -59,13 +59,15 @@ func (c *cssInfo) analyze(file string, src []byte) error {
 	}
 	clean := cssCommentRE.ReplaceAllFunc(src, blank)
 	noStr := blankStrings(clean)
-	for _, m := range append(cssURLRE.FindAllSubmatchIndex(clean, -1), cssImportRE.FindAllSubmatchIndex(clean, -1)...) {
-		if noStr[m[0]] == ' ' {
-			continue
-		}
-		u := strings.TrimSpace(string(clean[m[2]:m[3]]))
-		if !strings.HasPrefix(u, "data:") {
-			c.urls = append(c.urls, cssURL{u, lineAt(m[0])})
+	for _, re := range []*regexp.Regexp{cssURLRE, cssImportRE} {
+		for m := range re.AllSubmatchIndex(clean) {
+			if noStr[m[0]] == ' ' {
+				continue
+			}
+			u := strings.TrimSpace(string(clean[m[2]:m[3]]))
+			if !strings.HasPrefix(u, "data:") {
+				c.urls = append(c.urls, cssURL{u, lineAt(m[0])})
+			}
 		}
 	}
 	for start, pre := range preludes(noStr) {
@@ -77,7 +79,7 @@ func (c *cssInfo) analyze(file string, src []byte) error {
 			if bytes.HasPrefix(trimmed, []byte("@function")) {
 				if open := bytes.IndexByte(pre, '('); open >= 0 {
 					if close := bytes.IndexByte(pre[open:], ')'); close > 0 {
-						for _, m := range cssFuncParamRE.FindAllSubmatchIndex(pre[open:open+close], -1) {
+						for m := range cssFuncParamRE.AllSubmatchIndex(pre[open : open+close]) {
 							name := string(pre[open+m[2] : open+m[3]])
 							if _, ok := c.varDefs[name]; !ok {
 								c.varDefs[name] = lineAt(start + open + m[2])
@@ -90,13 +92,13 @@ func (c *cssInfo) analyze(file string, src []byte) error {
 				continue
 			}
 		}
-		for _, cm := range cssClassRE.FindAllSubmatchIndex(pre, -1) {
+		for cm := range cssClassRE.AllSubmatchIndex(pre) {
 			name := string(pre[cm[2]:cm[3]])
 			if _, ok := c.classes[name]; !ok {
 				c.classes[name] = lineAt(start + cm[0])
 			}
 		}
-		for _, am := range cssAttrRE.FindAllSubmatch(pre, -1) {
+		for am := range cssAttrRE.AllSubmatch(pre) {
 			c.attrs[strings.ToLower(string(am[1]))] = true
 		}
 	}
@@ -107,7 +109,7 @@ func (c *cssInfo) analyze(file string, src []byte) error {
 			c.varDefs[name] = lineAt(off)
 		}
 	}
-	for _, m := range cssAttrFuncRE.FindAllSubmatch(noStr, -1) {
+	for m := range cssAttrFuncRE.AllSubmatch(noStr) {
 		c.attrs[strings.ToLower(string(m[1]))] = true
 	}
 	for i := 0; ; {
@@ -116,11 +118,11 @@ func (c *cssInfo) analyze(file string, src []byte) error {
 			break
 		}
 		i += n + len("style")
-		for _, name := range cssFuncParamRE.FindAll(noStr[i:max(i, closeParen(noStr, i))], -1) {
+		for name := range cssFuncParamRE.All(noStr[i:max(i, closeParen(noStr, i))]) {
 			c.varUses[string(name)] = true
 		}
 	}
-	for _, m := range varUseRE.FindAllSubmatchIndex(noStr, -1) {
+	for m := range varUseRE.AllSubmatchIndex(noStr) {
 		name := string(noStr[m[2]:m[3]])
 		c.varUses[name] = true
 		if noStr[m[4]] == ')' {
